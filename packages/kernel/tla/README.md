@@ -21,6 +21,7 @@ Models `packages/kernel/src/model-gateway.ts`, `packages/kernel/src/execution-se
 - `TypeOK` — all durable, volatile, and ghost state variables stay within their domains.
 - `SingleProviderExecution` — at most one provider generation executes per `(executionId, operationKey)`.
 - `UsageRecordedAtMostOnce` — `CostLedger.record` runs at most once per operation.
+- `DigestPreserved` — once the durable journal records a `requestDigest`, concurrent callers cannot overwrite it with a conflicting request.
 - `NoUnauthorizedEgress` — every committed dispatch (`dispatched`, `output-pending`, `released`) was authorized at the exact committed `classificationRevision`.
 - `NoRawOutputLeak` — raw model output never leaks before durable `released`, and never persists or delivers on `denied`.
 - `AtMostOnePromptPerStage` — each caller triggers at most one interactive prompt per stage (`model_input`, `model_output`), including across revision-mismatch retries.

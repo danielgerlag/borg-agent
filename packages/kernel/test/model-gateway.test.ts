@@ -1629,4 +1629,150 @@ describe("ModelGateway durable call recovery", () => {
       result: expect.objectContaining({ content: "durable answer" }),
     });
   });
+
+  it("does not let a stale recovery rebind overwrite a released record or dispatch twice", async () => {
+    const backend = new MemoryConfigStore();
+    const first = createHarness({
+      backend,
+      scan: async (request) => {
+        if (request.stage === "model_input") {
+          throw new Error("scanner unavailable");
+        }
+        return scanReport(request.stage);
+      },
+    });
+    registerProvider(first.gateway, successfulProvider("unused"));
+    await expect(
+      first.gateway.complete(
+        PRINCIPAL,
+        modelRequest(),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("scanner unavailable");
+    await expect(
+      first.journal.load(EXECUTION_ID, OPERATION_KEY),
+    ).resolves.toMatchObject({ phase: "prepared" });
+
+    // Simulate two concurrent recovery callers after restart: delay the first
+    // caller's journal write until the second caller finishes and releases.
+    const staleRebindEntered = latch();
+    const allowStaleRebind = latch();
+    const restarted = createHarness({ backend });
+    const complete = vi.fn(successfulProvider("recovered once"));
+    registerProvider(restarted.gateway, complete);
+
+    const originalSaveIfPhase = restarted.journal.saveIfPhase.bind(
+      restarted.journal,
+    );
+    let interceptedFirstRebind = false;
+    restarted.journal.saveIfPhase = async (
+      expectedPhase,
+      candidate,
+      expectedRegistrationId,
+    ) => {
+      if (
+        !interceptedFirstRebind &&
+        expectedPhase === "prepared" &&
+        typeof candidate === "object" &&
+        candidate !== null &&
+        "phase" in candidate &&
+        candidate.phase === "prepared"
+      ) {
+        interceptedFirstRebind = true;
+        staleRebindEntered.release();
+        await allowStaleRebind.promise;
+      }
+      return await originalSaveIfPhase(
+        expectedPhase,
+        candidate,
+        expectedRegistrationId,
+      );
+    };
+
+    const staleCaller = restarted.gateway.complete(
+      PRINCIPAL,
+      modelRequest(),
+      new AbortController().signal,
+    );
+    await staleRebindEntered.promise;
+
+    await expect(
+      restarted.gateway.complete(
+        PRINCIPAL,
+        modelRequest(),
+        new AbortController().signal,
+      ),
+    ).resolves.toMatchObject({
+      content: "recovered once",
+      replayed: false,
+    });
+
+    allowStaleRebind.release();
+    await expect(staleCaller).rejects.toThrow(/cannot resume from released/i);
+    expect(complete).toHaveBeenCalledTimes(1);
+    await expect(
+      restarted.journal.load(EXECUTION_ID, OPERATION_KEY),
+    ).resolves.toMatchObject({
+      phase: "released",
+      result: expect.objectContaining({ content: "recovered once" }),
+    });
+  });
+
+  it("rejects concurrent fresh callers with conflicting digests at prepare", async () => {
+    const harness = createHarness();
+    const complete = vi.fn(successfulProvider("winner"));
+    registerProvider(harness.gateway, complete);
+
+    const firstLoaded = latch();
+    const secondLoaded = latch();
+    const firstPrepared = latch();
+    const originalLoad = harness.journal.load.bind(harness.journal);
+    let loadCalls = 0;
+    harness.journal.load = async (executionId, operationKey) => {
+      loadCalls += 1;
+      const result = await originalLoad(executionId, operationKey);
+      if (loadCalls === 1) {
+        firstLoaded.release();
+        await secondLoaded.promise;
+      } else if (loadCalls === 2) {
+        secondLoaded.release();
+        await firstPrepared.promise;
+      }
+      return result;
+    };
+
+    const originalPrepare = harness.journal.prepare.bind(harness.journal);
+    let prepareCalls = 0;
+    harness.journal.prepare = async (input) => {
+      prepareCalls += 1;
+      const record = await originalPrepare(input);
+      if (prepareCalls === 1) {
+        firstPrepared.release();
+      }
+      return record;
+    };
+
+    const firstCall = harness.gateway.complete(
+      PRINCIPAL,
+      modelRequest({ messages: [{ role: "user", content: "first prompt" }] }),
+      new AbortController().signal,
+    );
+    await firstLoaded.promise;
+
+    const secondCall = harness.gateway.complete(
+      PRINCIPAL,
+      modelRequest({ messages: [{ role: "user", content: "second prompt" }] }),
+      new AbortController().signal,
+    );
+
+    await expect(firstCall).resolves.toMatchObject({
+      content: "winner",
+      replayed: false,
+    });
+    await expect(secondCall).rejects.toBeInstanceOf(
+      ModelOperationConflictError,
+    );
+    expect(prepareCalls).toBe(2);
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
 });

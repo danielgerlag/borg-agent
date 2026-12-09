@@ -702,10 +702,14 @@ export class ModelGateway {
           `LLM provider ${target.providerId} registration changed`,
         );
       }
-      await this.dependencies.journal.save({
-        ...existing,
-        providerRegistrationId: registration.registrationId,
-      });
+      await this.dependencies.journal.saveIfPhase(
+        "prepared",
+        {
+          ...existing,
+          providerRegistrationId: registration.registrationId,
+        },
+        existing.providerRegistrationId,
+      );
     }
     const call: PreparedModelCall = {
       executionId: request.executionId,
@@ -717,9 +721,24 @@ export class ModelGateway {
       egress: registration.provider.egress,
     };
     const prepared = await this.dependencies.journal.prepare(call);
+    if (
+      prepared.providerId !== target.providerId ||
+      prepared.modelId !== target.modelId ||
+      prepared.requestDigest !== requestDigest
+    ) {
+      throw new ModelOperationConflictError(
+        request.executionId,
+        request.operationKey,
+      );
+    }
     if (prepared.phase !== "prepared") {
       throw new Error(
         `Model operation ${request.operationKey} cannot resume from ${prepared.phase}`,
+      );
+    }
+    if (prepared.providerRegistrationId !== registration.registrationId) {
+      throw new Error(
+        `LLM provider ${target.providerId} registration changed`,
       );
     }
     const inputScan = scanReportSchema.parse(
