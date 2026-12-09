@@ -5,6 +5,7 @@ playwright-report/
 test-results/
 coverage/
 .package/
+.cache/
 *.tsbuildinfo
 .DS_Store
 

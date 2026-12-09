@@ -211,6 +211,8 @@ interface DispatchPermitState {
 }
 
 export class DurableModelCallJournal {
+  #mutationTail: Promise<void> = Promise.resolve();
+
   constructor(readonly store: StoreFacade) {}
 
   async load(
@@ -230,22 +232,51 @@ export class DurableModelCallJournal {
       : modelCallRecordSchema.parse(value);
   }
 
-  async prepare(input: PreparedModelCall): Promise<ModelCallRecord> {
-    const existing = await this.load(
-      input.executionId,
-      input.operationKey,
-    );
-    if (existing) {
-      return existing;
-    }
-    return await this.save({
-      ...input,
-      phase: "prepared",
-      preparedAt: new Date().toISOString(),
+  prepare(input: PreparedModelCall): Promise<ModelCallRecord> {
+    return this.#mutate(async () => {
+      const existing = await this.load(
+        input.executionId,
+        input.operationKey,
+      );
+      if (existing) {
+        return existing;
+      }
+      return await this.#write({
+        ...input,
+        phase: "prepared",
+        preparedAt: new Date().toISOString(),
+      });
     });
   }
 
-  async save(candidate: unknown): Promise<ModelCallRecord> {
+  save(candidate: unknown): Promise<ModelCallRecord> {
+    return this.#mutate(() => this.#write(candidate));
+  }
+
+  saveIfPhase(
+    expectedPhase: ModelCallRecord["phase"],
+    candidate: unknown,
+    expectedRegistrationId?: string,
+  ): Promise<boolean> {
+    const record = modelCallRecordSchema.parse(candidate);
+    return this.#mutate(async () => {
+      const current = await this.load(
+        record.executionId,
+        record.operationKey,
+      );
+      if (
+        current?.phase !== expectedPhase ||
+        (expectedRegistrationId !== undefined &&
+          current.providerRegistrationId !== expectedRegistrationId)
+      ) {
+        return false;
+      }
+      await this.#write(record);
+      return true;
+    });
+  }
+
+  async #write(candidate: unknown): Promise<ModelCallRecord> {
     const record = modelCallRecordSchema.parse(candidate);
     await this.store.set(
       STORE_NAMESPACE,
@@ -253,6 +284,15 @@ export class DurableModelCallJournal {
       z.json().parse(record),
     );
     return record;
+  }
+
+  #mutate<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#mutationTail.then(operation, operation);
+    this.#mutationTail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 
   #key(
@@ -707,12 +747,16 @@ export class ModelGateway {
       toolCallId: `${request.operationKey}:${registration.provider.id}`,
     });
     if (!inputAuthorization.allowed) {
-      await this.dependencies.journal.save({
-        ...call,
-        phase: "denied",
-        stage: "model_input",
-        deniedAt: new Date().toISOString(),
-      });
+      await this.dependencies.journal.saveIfPhase(
+        "prepared",
+        {
+          ...call,
+          phase: "denied",
+          stage: "model_input",
+          deniedAt: new Date().toISOString(),
+        },
+        registration.registrationId,
+      );
       throw new ModelInputDeniedError();
     }
 
@@ -753,12 +797,16 @@ export class ModelGateway {
             });
             interactionUsed = authorization.interactionUsed;
             if (!authorization.allowed) {
-              await this.dependencies.journal.save({
-                ...call,
-                phase: "denied",
-                stage: "model_input",
-                deniedAt: new Date().toISOString(),
-              });
+              await this.dependencies.journal.saveIfPhase(
+                "prepared",
+                {
+                  ...call,
+                  phase: "denied",
+                  stage: "model_input",
+                  deniedAt: new Date().toISOString(),
+                },
+                registration.registrationId,
+              );
               throw new ModelInputDeniedError();
             }
             authorizedRevision =
@@ -778,20 +826,6 @@ export class ModelGateway {
                     `LLM provider ${registration.provider.id} registration was revoked`,
                   );
                 }
-                const currentRecord =
-                  await this.dependencies.journal.load(
-                    request.executionId,
-                    request.operationKey,
-                  );
-                if (
-                  currentRecord?.phase !== "prepared" ||
-                  currentRecord.providerRegistrationId !==
-                    registration.registrationId
-                ) {
-                  throw new Error(
-                    `Model operation ${request.operationKey} is no longer prepared`,
-                  );
-                }
                 const record = dispatchedModelCallSchema.parse({
                   ...call,
                   phase: "dispatched",
@@ -801,7 +835,17 @@ export class ModelGateway {
                     committedSecurity.classificationRevision,
                   dispatchedAt: new Date().toISOString(),
                 });
-                await this.dependencies.journal.save(record);
+                const saved =
+                  await this.dependencies.journal.saveIfPhase(
+                    "prepared",
+                    record,
+                    registration.registrationId,
+                  );
+                if (!saved) {
+                  throw new Error(
+                    `Model operation ${request.operationKey} is no longer prepared`,
+                  );
+                }
                 return record;
               },
             );
@@ -1118,19 +1162,10 @@ export class ModelGateway {
             releasedAt: new Date().toISOString(),
           });
           await this.dependencies.journal.save(record);
-          const blockedAfterSave = this.#releaseBlockReason(
-            registration,
-            providerSignal,
-          );
-          return blockedAfterSave
-            ? {
-                released: false as const,
-                reason: blockedAfterSave,
-              }
-            : {
-                released: true as const,
-                classification: currentSecurity.classification,
-              };
+          return {
+            released: true as const,
+            classification: currentSecurity.classification,
+          };
         },
       );
       if (release.committed) {
@@ -1154,16 +1189,13 @@ export class ModelGateway {
         ),
       );
     }
+    // Durable release is terminal; if cancelled or revoked after save, stop
+    // token delivery to this caller without rolling the journal back to failed.
     const blockedBeforeDelivery = this.#releaseBlockReason(
       registration,
       providerSignal,
     );
     if (blockedBeforeDelivery) {
-      await this.#failReleasedOutput(
-        call,
-        result.usage,
-        blockedBeforeDelivery,
-      );
       throw new ModelProviderFailedError(
         registration.provider.id,
         blockedBeforeDelivery,

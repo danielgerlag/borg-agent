@@ -11,6 +11,7 @@ export default tseslint.config(
     ignores: [
       "**/dist/**",
       "**/.package/**",
+      "**/.cache/**",
       "**/node_modules/**",
       "**/bundled-plugins.ts",
       "**/bundled-ui-plugins.ts",

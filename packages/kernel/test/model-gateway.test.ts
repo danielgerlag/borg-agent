@@ -13,6 +13,7 @@ import {
   IndeterminateModelCallError,
   ModelGateway,
   type ModelGatewayExecutionPort,
+  ModelInputDeniedError,
   ModelOperationConflictError,
   ModelOutputDeniedError,
   ModelProviderFailedError,
@@ -1522,6 +1523,110 @@ describe("ModelGateway durable call recovery", () => {
     await expect(firstCall).resolves.toMatchObject({
       content: "held output",
       replayed: false,
+    });
+  });
+
+  it("does not let a concurrent stale input denial clobber a released journal record", async () => {
+    const secondAuthEntered = latch();
+    const continueSecondAuth = deferred<AuthorizationResult>();
+    let inputAuthCount = 0;
+    const harness = createHarness({
+      authorize: async (request) => {
+        if (request.feature === "model_input") {
+          inputAuthCount += 1;
+          if (inputAuthCount === 2) {
+            secondAuthEntered.release();
+            return await continueSecondAuth.promise;
+          }
+        }
+        return authorization(true);
+      },
+    });
+    const firstProviderEntered = latch();
+    const continueFirstProvider = latch();
+    const complete = vi.fn(
+      async (
+        _request: ProviderCompletionRequest,
+        permit: ProviderDispatchPermit,
+      ): Promise<ProviderCompletionResult> => {
+        firstProviderEntered.release();
+        await continueFirstProvider.promise;
+        await permit.commit();
+        return providerResult("released result");
+      },
+    );
+    registerProvider(harness.gateway, complete);
+
+    const firstCall = harness.gateway.complete(
+      PRINCIPAL,
+      modelRequest(),
+      new AbortController().signal,
+    );
+    await firstProviderEntered.promise;
+
+    const secondCall = harness.gateway.complete(
+      PRINCIPAL,
+      modelRequest(),
+      new AbortController().signal,
+    );
+    await secondAuthEntered.promise;
+
+    continueFirstProvider.release();
+    await expect(firstCall).resolves.toMatchObject({
+      content: "released result",
+      replayed: false,
+    });
+
+    continueSecondAuth.resolve(authorization(false));
+    await expect(secondCall).rejects.toBeInstanceOf(ModelInputDeniedError);
+    await expect(
+      harness.journal.load(EXECUTION_ID, OPERATION_KEY),
+    ).resolves.toMatchObject({
+      phase: "released",
+      result: expect.objectContaining({ content: "released result" }),
+    });
+  });
+
+  it("keeps a durably released journal record terminal if aborted after save", async () => {
+    const controller = new AbortController();
+    const backend = new MemoryConfigStore();
+    const originalApply = backend.applyStoreTransaction.bind(backend);
+    backend.applyStoreTransaction = async (namespace, operations) => {
+      await originalApply(namespace, operations);
+      if (
+        operations.some(
+          (operation) =>
+            operation.type === "set" &&
+            typeof operation.value === "object" &&
+            operation.value !== null &&
+            "phase" in operation.value &&
+            operation.value.phase === "released",
+        )
+      ) {
+        controller.abort(new Error("cancelled after durable release"));
+      }
+    };
+    const harness = createHarness({ backend });
+    registerProvider(harness.gateway, successfulProvider("durable answer"));
+    const tokens: string[] = [];
+
+    await expect(
+      harness.gateway.complete(PRINCIPAL, modelRequest(), controller.signal, {
+        onApprovedToken: (token) => {
+          tokens.push(token);
+        },
+      }),
+    ).rejects.toMatchObject({
+      name: "ModelProviderFailedError",
+      reason: "cancelled",
+    });
+
+    expect(tokens).toEqual([]);
+    await expect(
+      harness.journal.load(EXECUTION_ID, OPERATION_KEY),
+    ).resolves.toMatchObject({
+      phase: "released",
+      result: expect.objectContaining({ content: "durable answer" }),
     });
   });
 });
