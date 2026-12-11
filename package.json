@@ -19,7 +19,8 @@
     "test:e2e": "pnpm build && playwright test",
     "package:mac": "node scripts/package-macos.mjs",
     "verify:package:mac": "node scripts/verify-packaged-app.mjs",
-    "verify:graph-ui": "pnpm build && node scripts/verify-graph-designer.mjs"
+    "verify:graph-ui": "pnpm build && node scripts/verify-graph-designer.mjs",
+    "verify:tla": "node scripts/verify-tla.mjs"
   },
   "devDependencies": {
     "@borg/eslint-config": "workspace:*",

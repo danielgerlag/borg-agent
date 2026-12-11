@@ -277,7 +277,8 @@ export class ExecutionSecurityService {
     const granteePluginId = ownerPluginIdSchema.parse(
       input.granteePluginId,
     );
-    await this.#loadContext(parentExecutionId);
+    const parent = await this.#loadContext(parentExecutionId);
+    ensureOpen(parent);
     const grant = Object.freeze({
       [Symbol.toStringTag]: "ParentExecutionGrant",
     } satisfies ParentExecutionGrant);
@@ -417,6 +418,16 @@ export class ExecutionSecurityService {
         return summaryOf(closed);
       }
       const parent = await this.#loadContext(closed.parentExecutionId);
+      if (parent.lifecycle.state === "closed") {
+        // Parent is already closed and immutable; close the child cleanly
+        // rather than leaving it permanently stranded in "open".
+        await this.store.set(
+          STORE_NAMESPACE,
+          contextKey(executionId),
+          toJsonValue(closed),
+        );
+        return summaryOf(closed);
+      }
       const mergedParent = observeContext(
         parent,
         {
@@ -620,6 +631,7 @@ export class ExecutionSecurityService {
         grant.used = true;
         return this.#binding(ownerPluginId, existing.id);
       }
+      ensureOpen(parent);
       const id = executionIdSchema.parse(randomUUID());
       const now = new Date().toISOString();
       const parentObservation = makeObservation({

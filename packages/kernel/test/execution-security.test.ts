@@ -766,4 +766,99 @@ describe("ExecutionSecurityService", () => {
       }),
     ).rejects.toThrow(/already closed|conflict/i);
   });
+
+  it("rejects creating a parent grant or new child on a closed parent", async () => {
+    const service = await createService();
+    const parent = await service.bind(
+      "test.chat",
+      {
+        mode: "root",
+        subject: subject("chat-session", "closed-parent"),
+        classification: "internal",
+        provenance: userProvenance("user-closed"),
+      },
+      "detached",
+    );
+    const earlyGrant = await service.createParentGrant({
+      parentExecutionId: parent.id,
+      granteePluginId: "test.loops",
+    });
+    await parent.close({
+      outcome: "completed",
+      reason: "parent finished before child bound",
+    });
+
+    await expect(
+      service.createParentGrant({
+        parentExecutionId: parent.id,
+        granteePluginId: "test.loops",
+      }),
+    ).rejects.toThrow(/already closed/i);
+    await expect(
+      service.bind(
+        "test.loops",
+        {
+          mode: "child",
+          subject: subject("loop-run", "late-child"),
+          parent: earlyGrant,
+        },
+        "merge_to_parent",
+      ),
+    ).rejects.toThrow(/already closed/i);
+  });
+
+  it("closes a merge_to_parent child cleanly without mutating an already-closed parent", async () => {
+    const service = await createService();
+    const parent = await service.bind(
+      "test.chat",
+      {
+        mode: "root",
+        subject: subject("chat-session", "parent-closed-first"),
+        classification: "public",
+        provenance: userProvenance("user-parent-first"),
+      },
+      "detached",
+    );
+    const grant = await service.createParentGrant({
+      parentExecutionId: parent.id,
+      granteePluginId: "test.loops",
+    });
+    const child = await service.bind(
+      "test.loops",
+      {
+        mode: "child",
+        subject: subject("loop-run", "child-after-parent-close"),
+        parent: grant,
+      },
+      "merge_to_parent",
+    );
+    await child.observe({
+      classification: "restricted",
+      provenance: pluginProvenance("local-secret"),
+      reason: "child observed restricted data",
+    });
+    await parent.close({
+      outcome: "cancelled",
+      reason: "parent cancelled before child finished",
+    });
+
+    const closedChild = executionSecuritySummarySchema.parse(
+      await child.close({
+        outcome: "cancelled",
+        reason: "child stopped after parent cancellation",
+      }),
+    );
+    expect(closedChild.lifecycle).toMatchObject({
+      state: "closed",
+      outcome: "cancelled",
+    });
+    expect(await summary(parent)).toMatchObject({
+      classification: "public",
+      classificationRevision: 1,
+      lifecycle: expect.objectContaining({
+        state: "closed",
+        outcome: "cancelled",
+      }),
+    });
+  });
 });
