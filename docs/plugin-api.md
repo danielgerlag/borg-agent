@@ -105,7 +105,9 @@ Permission `executions.manage`.
 | Method | Role |
 | --- | --- |
 | `bind(intent)` | Start or resume an execution. Returns `observe` `importDetachedResult` `summary` `close` |
-| `grant(executionId)` | Parent grant for a child plugin call |
+| `grant(executionId)` | Single-use parent grant for a child plugin call while the parent is open |
+
+For a later chat turn or bot attempt, use `bind({ mode: "continuation", previousExecutionId, subject })`. The previous execution must belong to the calling plugin. Both subjects must use detached results. The new execution inherits the previous classification and root identity without changing the previous execution. This works while a close is pending and after it completes, except for deleted executions.
 
 ### `ctx.tools`
 

@@ -325,14 +325,12 @@ export class BotRuntime {
       this.context.workspace.allocate(botId);
       const attemptId = crypto.randomUUID();
       const attempt = await this.context.executions.bind({
-        mode: "child",
+        mode: "continuation",
         subject: {
           kind: "bot-attempt",
           id: `${botId}/${attemptId}`,
         },
-        parent: await this.context.executions.grant(
-          current.security.headExecutionId,
-        ),
+        previousExecutionId: current.security.headExecutionId,
       });
       await attempt.observe({
         classification: "internal",

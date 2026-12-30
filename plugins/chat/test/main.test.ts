@@ -712,16 +712,13 @@ describe("borg.chat harness", () => {
       created.sessionId,
     );
     const turnId = crypto.randomUUID();
-    const parent = await fixture.context.executions.grant(
-      persisted.security.headExecutionId,
-    );
     const turn = await fixture.context.executions.bind({
-      mode: "child",
+      mode: "continuation",
       subject: {
         kind: "chat-turn",
         id: `${created.sessionId}/${turnId}`,
       },
-      parent,
+      previousExecutionId: persisted.security.headExecutionId,
     });
     const operationPrefix = modelOperationPrefixSchema.parse(
       `chat/session/${created.sessionId}/turn/${turnId}`,

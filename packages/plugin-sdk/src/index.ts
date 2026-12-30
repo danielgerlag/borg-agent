@@ -299,6 +299,12 @@ export type ExecutionBindIntent =
   | ExecutionRootBindInput
   | ExecutionResumeBindInput
   | {
+      /** Inherit a detached execution owned by this plugin, even after close. */
+      readonly mode: "continuation";
+      readonly subject: ExecutionSubject;
+      readonly previousExecutionId: ExecutionId;
+    }
+  | {
       readonly mode: "child";
       readonly subject: ExecutionSubject;
       readonly parent: ParentExecutionGrant;

@@ -766,4 +766,161 @@ describe("ExecutionSecurityService", () => {
       }),
     ).rejects.toThrow(/already closed|conflict/i);
   });
+
+  it("continues a detached head across restart without reopening it or losing classification", async () => {
+    const store = new MemoryConfigStore();
+    const service = await createService(store);
+    const owner = "test.chat";
+    const head = await service.bind(owner, {
+      mode: "root",
+      subject: subject("chat-session", "session"),
+      classification: "internal",
+      provenance: userProvenance("user"),
+    }, "detached");
+    await head.observe({
+      classification: "restricted",
+      provenance: pluginProvenance("local-secret"),
+      reason: "turn saw restricted data",
+    });
+    await head.close({ outcome: "interrupted", reason: "restart" });
+    const before = await context(service, owner, head.id);
+    const restarted = await createService(store);
+    const intent = {
+      mode: "continuation",
+      subject: subject("chat-turn", "next"),
+      previousExecutionId: head.id,
+    } satisfies ExecutionBindIntent;
+    await expect(restarted.bind("test.other", intent, "detached")).rejects.toThrow(/does not belong/);
+    await expect(restarted.bind(owner, intent, "merge_to_parent")).rejects.toThrow(/detached/);
+    const next = await restarted.bind(owner, intent, "detached");
+    expect(await context(restarted, owner, next.id)).toMatchObject({
+      parentExecutionId: head.id,
+      rootExecutionId: before.rootExecutionId,
+      classification: "restricted",
+      lifecycle: { state: "open" },
+      resultFlow: "detached",
+    });
+    expect((await restarted.bind(owner, intent, "detached")).id).toBe(next.id);
+    await next.close({ outcome: "completed", reason: "done" });
+    expect(await context(restarted, owner, head.id)).toEqual(before);
+    await expect(restarted.createParentGrant({
+      parentExecutionId: head.id,
+      granteePluginId: owner,
+    })).rejects.toThrow(/already closed/);
+  });
+
+  it("rejects deleted and non-detached predecessors", async () => {
+    const service = await createService();
+    for (const flow of ["detached", "merge_to_parent"] as const) {
+      const head = await service.bind("test.bots", {
+        mode: "root",
+        subject: subject("bot", flow),
+        classification: "internal",
+        provenance: userProvenance("user"),
+      }, flow);
+      if (flow === "detached") {
+        await head.close({ outcome: "deleted", reason: "removed" });
+      }
+      await expect(service.bind("test.bots", {
+        mode: "continuation",
+        subject: subject("bot-attempt", flow),
+        previousExecutionId: head.id,
+      }, "detached")).rejects.toThrow(flow === "detached" ? /deleted/ : /detached/);
+    }
+  });
+
+  it("rejects creating a parent grant or new child on a closed parent", async () => {
+    const service = await createService();
+    const parent = await service.bind(
+      "test.chat",
+      {
+        mode: "root",
+        subject: subject("chat-session", "closed-parent"),
+        classification: "internal",
+        provenance: userProvenance("user-closed"),
+      },
+      "detached",
+    );
+    const earlyGrant = await service.createParentGrant({
+      parentExecutionId: parent.id,
+      granteePluginId: "test.loops",
+    });
+    await parent.close({
+      outcome: "completed",
+      reason: "parent finished before child bound",
+    });
+
+    await expect(
+      service.createParentGrant({
+        parentExecutionId: parent.id,
+        granteePluginId: "test.loops",
+      }),
+    ).rejects.toThrow(/already closed/i);
+    await expect(
+      service.bind(
+        "test.loops",
+        {
+          mode: "child",
+          subject: subject("loop-run", "late-child"),
+          parent: earlyGrant,
+        },
+        "merge_to_parent",
+      ),
+    ).rejects.toThrow(/already closed/i);
+  });
+
+  it("closes a merge_to_parent child cleanly without mutating an already-closed parent", async () => {
+    const service = await createService();
+    const parent = await service.bind(
+      "test.chat",
+      {
+        mode: "root",
+        subject: subject("chat-session", "parent-closed-first"),
+        classification: "public",
+        provenance: userProvenance("user-parent-first"),
+      },
+      "detached",
+    );
+    const grant = await service.createParentGrant({
+      parentExecutionId: parent.id,
+      granteePluginId: "test.loops",
+    });
+    const child = await service.bind(
+      "test.loops",
+      {
+        mode: "child",
+        subject: subject("loop-run", "child-after-parent-close"),
+        parent: grant,
+      },
+      "merge_to_parent",
+    );
+    await child.observe({
+      classification: "restricted",
+      provenance: pluginProvenance("local-secret"),
+      reason: "child observed restricted data",
+    });
+    await parent.close({
+      outcome: "cancelled",
+      reason: "parent cancelled before child finished",
+    });
+
+    const closedChild = executionSecuritySummarySchema.parse(
+      await child.close({
+        outcome: "cancelled",
+        reason: "child stopped after parent cancellation",
+      }),
+    );
+    expect(closedChild.lifecycle).toMatchObject({
+      state: "closed",
+      outcome: "cancelled",
+    });
+    expect(await summary(parent)).toMatchObject({
+      classification: "public",
+      classificationRevision: 1,
+      lifecycle: expect.objectContaining({
+        state: "closed",
+        outcome: "cancelled",
+      }),
+    });
+  });
 });

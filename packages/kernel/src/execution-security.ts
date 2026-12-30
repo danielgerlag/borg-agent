@@ -49,7 +49,7 @@ const SUBJECT_PREFIX = "subjects/";
 const MAX_PROVENANCE_OBSERVATIONS = 64;
 const ownerPluginIdSchema = z.string().min(1).max(200);
 const jsonValueSchema = z.json();
-const childBindInputSchema = z
+const grantedChildSchema = z
   .object({
     mode: z.literal("child"),
     subject: executionSubjectSchema,
@@ -57,16 +57,20 @@ const childBindInputSchema = z
   })
   .strict();
 
-export type { ParentExecutionGrant } from "@borg-agent/plugin-sdk";
+const continuationBindInputSchema = z
+  .object({
+    mode: z.literal("continuation"),
+    subject: executionSubjectSchema,
+    previousExecutionId: executionIdSchema,
+  })
+  .strict();
 
-export type ExecutionBindIntent =
-  | ExecutionRootBindInput
-  | ExecutionResumeBindInput
-  | {
-      readonly mode: "child";
-      readonly subject: ExecutionSubject;
-      readonly parent: ParentExecutionGrant;
-    };
+const childBindInputSchema = z.discriminatedUnion("mode", [
+  grantedChildSchema,
+  continuationBindInputSchema,
+]);
+
+export type { ExecutionBindIntent, ParentExecutionGrant } from "@borg-agent/plugin-sdk";
 
 export interface ExecutionBinding {
   readonly id: ExecutionId;
@@ -263,7 +267,7 @@ export class ExecutionSecurityService {
       );
     }
     throw new Error(
-      "Execution binding requires an explicit root classification and provenance, a live parent grant, or an execution ID to resume",
+      "Execution binding requires an explicit root classification and provenance, a live parent grant, a detached predecessor, or an execution ID to resume",
     );
   }
 
@@ -277,7 +281,8 @@ export class ExecutionSecurityService {
     const granteePluginId = ownerPluginIdSchema.parse(
       input.granteePluginId,
     );
-    await this.#loadContext(parentExecutionId);
+    const parent = await this.#loadContext(parentExecutionId);
+    ensureOpen(parent);
     const grant = Object.freeze({
       [Symbol.toStringTag]: "ParentExecutionGrant",
     } satisfies ParentExecutionGrant);
@@ -417,6 +422,16 @@ export class ExecutionSecurityService {
         return summaryOf(closed);
       }
       const parent = await this.#loadContext(closed.parentExecutionId);
+      if (parent.lifecycle.state === "closed") {
+        // Parent is already closed and immutable; close the child cleanly
+        // rather than leaving it permanently stranded in "open".
+        await this.store.set(
+          STORE_NAMESPACE,
+          contextKey(executionId),
+          toJsonValue(closed),
+        );
+        return summaryOf(closed);
+      }
       const mergedParent = observeContext(
         parent,
         {
@@ -586,22 +601,33 @@ export class ExecutionSecurityService {
     resultFlow: ExecutionResultFlow,
   ): Promise<ExecutionBinding> {
     return this.#mutate(async () => {
-      if (
-        typeof input.parent !== "object" ||
-        input.parent === null
-      ) {
-        throw new Error("Execution child requires a live parent grant");
+      let grant: ParentGrantRecord | undefined;
+      let parent: ExecutionSecurityContext;
+      if (input.mode === "continuation") {
+        // A previous turn may already be closed or still awaiting durable close.
+        // It supplies lineage and classification only, never a live delegation.
+        parent = await this.snapshot(ownerPluginId, input.previousExecutionId);
+        if (parent.resultFlow !== "detached" || resultFlow !== "detached") {
+          throw new Error("Continuations require detached executions");
+        }
+        if (parent.lifecycle.state === "closed" && parent.lifecycle.outcome === "deleted") {
+          throw new Error("Cannot continue a deleted execution");
+        }
+      } else {
+        if (typeof input.parent !== "object" || input.parent === null) {
+          throw new Error("Execution child requires a live parent grant");
+        }
+        grant = this.#grants.get(input.parent);
+        if (!grant || grant.used) {
+          throw new Error("Execution parent grant is invalid or expired");
+        }
+        if (grant.granteePluginId !== ownerPluginId) {
+          throw new Error(
+            `Execution parent grant does not allow grantee ${ownerPluginId}`,
+          );
+        }
+        parent = await this.#loadContext(grant.parentExecutionId);
       }
-      const grant = this.#grants.get(input.parent);
-      if (!grant || grant.used) {
-        throw new Error("Execution parent grant is invalid or expired");
-      }
-      if (grant.granteePluginId !== ownerPluginId) {
-        throw new Error(
-          `Execution parent grant does not allow grantee ${ownerPluginId}`,
-        );
-      }
-      const parent = await this.#loadContext(grant.parentExecutionId);
       const existing = await this.#findBySubject(
         ownerPluginId,
         input.subject,
@@ -617,9 +643,10 @@ export class ExecutionSecurityService {
             `Execution subject ${input.subject.kind}/${input.subject.id} is already bound to a different parent security context`,
           );
         }
-        grant.used = true;
+        if (grant) grant.used = true;
         return this.#binding(ownerPluginId, existing.id);
       }
+      if (grant) ensureOpen(parent);
       const id = executionIdSchema.parse(randomUUID());
       const now = new Date().toISOString();
       const parentObservation = makeObservation({
@@ -668,7 +695,7 @@ export class ExecutionSecurityService {
           value: toJsonValue(context),
         },
       ]);
-      grant.used = true;
+      if (grant) grant.used = true;
       return this.#binding(ownerPluginId, id);
     });
   }

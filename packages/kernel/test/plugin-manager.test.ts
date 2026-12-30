@@ -540,11 +540,17 @@ describe("PluginManager", () => {
         }),
     });
 
-    const startedAt = performance.now();
-    await expect(manager.deactivate(manifest.id)).rejects.toThrow(
-      /exceeded [1-5]ms/,
-    );
-    expect(performance.now() - startedAt).toBeLessThan(50);
+    vi.useFakeTimers();
+    try {
+      const timedOut = expect(manager.deactivate(manifest.id)).rejects.toThrow(
+        /deactivation exceeded 5ms/,
+      );
+      await vi.advanceTimersByTimeAsync(5);
+      await timedOut;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(manager.getRecords()).toContainEqual(
       expect.objectContaining({ id: manifest.id, status: "disabled" }),
     );

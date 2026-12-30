@@ -194,6 +194,7 @@ async function graphDesignerMetrics(): Promise<{
   readonly canvasHeight: number;
   readonly canvasLayerHeight: number;
   readonly opaquePixels: number;
+  readonly nameVisibleWidth: number;
   readonly addNodeVisibleWidth: number;
   readonly overflowWidth: number;
 }> {
@@ -228,9 +229,11 @@ async function graphDesignerMetrics(): Promise<{
     const designer = document.querySelector(
       '[data-testid="graph-designer"]',
     );
+    const name = document.querySelector('[data-testid="graph-name"]');
     const addNode = document.querySelector('[data-testid="graph-add-node"]');
     if (
       !(designer instanceof HTMLElement) ||
+      !(name instanceof HTMLInputElement) ||
       !(addNode instanceof HTMLElement)
     ) {
       throw new Error("Graph designer controls are unavailable");
@@ -247,6 +250,7 @@ async function graphDesignerMetrics(): Promise<{
       canvasHeight: canvas.getBoundingClientRect().height,
       canvasLayerHeight: layers[0]?.height ?? 0,
       opaquePixels: countSampledOpaquePixels(layers),
+      nameVisibleWidth: visibleWidth(name),
       addNodeVisibleWidth: visibleWidth(addNode),
       overflowWidth: designer.scrollWidth - designer.clientWidth,
     };
@@ -411,6 +415,10 @@ test("renders the graph canvas and keeps editor controls usable at supported win
     expect(metrics.opaquePixels, `${size.name} graph pixels`).toBeGreaterThan(
       100,
     );
+    expect(
+      metrics.nameVisibleWidth,
+      `${size.name} graph name width`,
+    ).toBeGreaterThan(120);
     expect(
       metrics.addNodeVisibleWidth,
       `${size.name} add-step width`,

@@ -411,8 +411,9 @@ test("creates a persona and uses it for new chats", async () => {
   );
   await page.getByTestId("nav-chat").click();
   await page.getByTestId("chat-new-session").click();
-  await expect(page.getByTestId("chat-session-persona")).toHaveText(
-    "Talking with Code reviewer",
+  // The decorative persona initial is aria-hidden.
+  await expect(page.getByTestId("chat-session-persona")).toMatchAriaSnapshot(
+    "- paragraph: Talking with Code reviewer",
   );
 });
 
