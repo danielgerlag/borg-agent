@@ -28,11 +28,14 @@ import {
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  interactionResponseSchema,
-  loopStartInputSchema,
-  personaIdSchema,
-  skillIdSchema,
-} from "@borg-agent/contracts";
+  parseKernelCall,
+  workspaceFiles,
+  type BootstrapSnapshot,
+  type IpcResult,
+  type KernelMethod,
+  type KernelReply,
+  type SetupSnapshot,
+} from "../ipc-contract";
 import {
   GNOME_COPIED_FILES_TYPE,
   URI_LIST_TYPE,
@@ -44,282 +47,6 @@ import {
 const commandInvokeSchema = z.object({
   id: z.string().min(1),
   input: z.unknown(),
-});
-
-const kernelCallSchema = z.discriminatedUnion("method", [
-  z.object({
-    method: z.literal("command.provides"),
-    args: z.object({ id: z.string().min(1) }),
-  }),
-  z.object({
-    method: z.literal("window.hide"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("window.show"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("window.quit"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("config.get"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("config.update"),
-    args: z.object({
-      capability: z.string().uuid(),
-      patch: z.record(z.string(), z.unknown()),
-    }),
-  }),
-  z.object({
-    method: z.literal("secrets.has"),
-    args: z.object({
-      capability: z.string().uuid(),
-      key: z.string().min(1),
-    }),
-  }),
-  z.object({
-    method: z.literal("secrets.set"),
-    args: z.object({
-      capability: z.string().uuid(),
-      key: z.string().min(1),
-      value: z.string(),
-    }),
-  }),
-  z.object({
-    method: z.literal("secrets.delete"),
-    args: z.object({
-      capability: z.string().uuid(),
-      key: z.string().min(1),
-    }),
-  }),
-  z.object({
-    method: z.literal("notifications.show"),
-    args: z.object({
-      capability: z.string().uuid(),
-      request: z.object({
-        title: z.string().min(1).max(100),
-        body: z.string().max(500),
-        level: z.enum(["info", "success", "warning", "error"]).optional(),
-        os: z.boolean().optional(),
-      }),
-    }),
-  }),
-  z.object({
-    method: z.literal("setup.complete"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("plugins.list"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("plugins.setEnabled"),
-    args: z.object({
-      capability: z.string().uuid(),
-      pluginId: z.string().regex(/^[a-z0-9]+(?:[.-][a-z0-9-]+)+$/),
-      enabled: z.boolean(),
-    }),
-  }),
-  z.object({
-    method: z.literal("loops.start"),
-    args: z.object({
-      capability: z.string().uuid(),
-      input: loopStartInputSchema,
-    }),
-  }),
-  z.object({
-    method: z.literal("loops.get"),
-    args: z.object({
-      capability: z.string().uuid(),
-      runId: z.string().uuid(),
-    }),
-  }),
-  z.object({
-    method: z.literal("loops.list"),
-    args: z.object({
-      capability: z.string().uuid(),
-    }),
-  }),
-  z.object({
-    method: z.literal("loops.subscribe"),
-    args: z.object({
-      capability: z.string().uuid(),
-      runId: z.string().uuid(),
-    }),
-  }),
-  z.object({
-    method: z.literal("loops.unsubscribe"),
-    args: z.object({
-      capability: z.string().uuid(),
-      subscriptionId: z.string().uuid(),
-    }),
-  }),
-  z.object({
-    method: z.literal("loops.cancel"),
-    args: z.object({
-      capability: z.string().uuid(),
-      runId: z.string().uuid(),
-    }),
-  }),
-  z.object({
-    method: z.enum(["loops.pause", "loops.resume"]),
-    args: z.object({
-      capability: z.string().uuid(),
-      runId: z.string().uuid(),
-    }),
-  }),
-  z.object({
-    method: z.literal("interactions.list"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("interactions.respond"),
-    args: z.object({
-      capability: z.string().uuid(),
-      interactionId: z.string().uuid(),
-      response: interactionResponseSchema,
-    }),
-  }),
-  z.object({
-    method: z.literal("personas.list"),
-    args: z.object({
-      capability: z.string().uuid(),
-      includeArchived: z.boolean().optional(),
-    }),
-  }),
-  z.object({
-    method: z.enum(["personas.get", "personas.setDefault"]),
-    args: z.object({
-      capability: z.string().uuid(),
-      personaId: personaIdSchema,
-    }),
-  }),
-  z.object({
-    method: z.literal("personas.getDefault"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("personas.create"),
-    args: z.object({
-      capability: z.string().uuid(),
-      candidate: z.unknown(),
-    }),
-  }),
-  z.object({
-    method: z.literal("personas.update"),
-    args: z.object({
-      capability: z.string().uuid(),
-      personaId: personaIdSchema,
-      patch: z.record(z.string(), z.unknown()),
-    }),
-  }),
-  z.object({
-    method: z.literal("skills.list"),
-    args: z.object({
-      capability: z.string().uuid(),
-      includeArchived: z.boolean().optional(),
-    }),
-  }),
-  z.object({
-    method: z.literal("skills.get"),
-    args: z.object({
-      capability: z.string().uuid(),
-      skillId: skillIdSchema,
-    }),
-  }),
-  z.object({
-    method: z.literal("skills.create"),
-    args: z.object({
-      capability: z.string().uuid(),
-      candidate: z.unknown(),
-    }),
-  }),
-  z.object({
-    method: z.literal("skills.update"),
-    args: z.object({
-      capability: z.string().uuid(),
-      skillId: skillIdSchema,
-      patch: z.record(z.string(), z.unknown()),
-    }),
-  }),
-  z.object({
-    method: z.literal("skills.archive"),
-    args: z.object({
-      capability: z.string().uuid(),
-      skillId: skillIdSchema,
-    }),
-  }),
-  z.object({
-    method: z.literal("events.subscribe"),
-    args: z.object({
-      capability: z.string().uuid(),
-      eventId: z.string().min(1),
-    }),
-  }),
-  z.object({
-    method: z.literal("events.unsubscribe"),
-    args: z.object({
-      capability: z.string().uuid(),
-      subscriptionId: z.string().uuid(),
-    }),
-  }),
-  z.object({
-    method: z.literal("models.list"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("cost.summary"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("cost.subscribe"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("cost.unsubscribe"),
-    args: z.object({
-      capability: z.string().uuid(),
-      subscriptionId: z.string().uuid(),
-    }),
-  }),
-  z.object({
-    method: z.literal("files.copyWorkspaceFiles"),
-    args: z.object({
-      capability: z.string().uuid(),
-      sessionId: z.string().uuid(),
-      relativePaths: z.array(z.string().min(1)).min(1).max(50),
-    }),
-  }),
-  z.object({
-    method: z.literal("files.readClipboardPaths"),
-    args: z.object({ capability: z.string().uuid() }),
-  }),
-  z.object({
-    method: z.literal("files.openWorkspaceFile"),
-    args: z.object({
-      capability: z.string().uuid(),
-      sessionId: z.string().uuid(),
-      path: z.string().min(1),
-    }),
-  }),
-  z.object({
-    method: z.literal("files.revealWorkspaceFile"),
-    args: z.object({
-      capability: z.string().uuid(),
-      sessionId: z.string().uuid(),
-      path: z.string().min(1),
-    }),
-  }),
-]);
-
-const startDragSchema = z.object({
-  capability: z.string().uuid(),
-  sessionId: z.string().uuid(),
-  relativePaths: z.array(z.string().min(1)).min(1).max(50),
 });
 
 const DRAG_ICON_PNG = Buffer.from(
@@ -370,40 +97,33 @@ async function readNativeFileClipboard(): Promise<readonly string[]> {
   return selectClipboardFilePaths({ gnomeCopiedFiles, uriList });
 }
 
-interface IpcSuccess {
-  readonly ok: true;
-  readonly value: unknown;
-}
-
-interface IpcFailure {
-  readonly ok: false;
-  readonly error: {
-    readonly code: string;
-    readonly message: string;
-  };
-}
-
-type IpcResult = IpcSuccess | IpcFailure;
-
-function success(value: unknown): IpcSuccess {
+function success<T>(value: T): IpcResult<T> {
   return { ok: true, value };
 }
 
-function failure(error: unknown): IpcFailure {
-  if (error instanceof CommandInvocationError) {
+// The discriminant narrowed in each switch arm determines its only valid reply.
+function reply<M extends KernelMethod>(_method: M, value: KernelReply<NoInfer<M>>): IpcResult {
+  return success(value);
+}
+
+class AccessDenied extends Error {}
+
+function failure(error: unknown): IpcResult<never> {
+  if (error instanceof AccessDenied) {
+    return { ok: false, error: { code: "forbidden", message: error.message } };
+  }
+  if (error instanceof z.ZodError) {
+    const uuid = error.issues.some((issue) =>
+      issue.code === "invalid_format" && issue.format === "uuid",
+    );
     return {
       ok: false,
-      error: error.toJSON(),
+      error: { code: "invalid_input", message: uuid ? "Invalid UUID" : "Invalid kernel request" },
     };
   }
-
-  return {
-    ok: false,
-    error: {
-      code: "failed",
-      message: error instanceof Error ? error.message : "Kernel call failed",
-    },
-  };
+  // Backend and plugin errors can include user data, paths or credentials.
+  const code = error instanceof CommandInvocationError ? error.code : "failed";
+  return { ok: false, error: { code, message: "Kernel call failed" } };
 }
 
 function devRendererUrl(): URL | undefined {
@@ -434,7 +154,7 @@ function assertTrustedSender(
     !event.senderFrame ||
     event.senderFrame !== window.webContents.mainFrame
   ) {
-    throw new Error("IPC request did not originate from the Borg main frame");
+    throw new AccessDenied("IPC request did not originate from the Borg main frame");
   }
   const senderUrl = new URL(event.senderFrame.url);
   const accepted = [new URL(rendererUrl)];
@@ -443,7 +163,7 @@ function assertTrustedSender(
     accepted.push(devUrl);
   }
   if (!accepted.some((expected) => sameDocument(senderUrl, expected))) {
-    throw new Error("IPC request did not originate from the Borg main frame");
+    throw new AccessDenied("IPC request did not originate from the Borg main frame");
   }
 }
 
@@ -454,10 +174,10 @@ function resolveUiPlugin(
 ): string {
   const pluginId = plugins.resolveUiCapability(capability);
   if (!pluginId) {
-    throw new Error("Renderer plugin capability is invalid or expired");
+    throw new AccessDenied("Renderer plugin capability is invalid or expired");
   }
   if (permission && !plugins.hasPermission(pluginId, permission)) {
-    throw new Error(`Plugin ${pluginId} lacks permission ${permission}`);
+    throw new AccessDenied("Renderer plugin lacks the required permission");
   }
   return pluginId;
 }
@@ -479,9 +199,9 @@ export interface IpcBridgeOptions {
   readonly startedAt: string;
   readonly shellCapability: string;
   readonly rendererUrl: string;
-  getSetupState(): Promise<Readonly<Record<string, unknown>>>;
+  getSetupState(): Promise<SetupSnapshot>;
   getRecovery(): { readonly message: string } | undefined;
-  completeSetup(): Promise<Readonly<Record<string, unknown>>>;
+  completeSetup(): Promise<SetupSnapshot>;
   getMainWindow(): BrowserWindow | undefined;
   requestQuit(): void;
   runWithPausedPluginReload<T>(operation: () => Promise<T>): Promise<T>;
@@ -615,7 +335,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
       assertTrustedSender(event, options.getMainWindow, options.rendererUrl);
       observeSender(event.sender);
       if (bootstrapConsumedBy === event.sender.id) {
-        throw new Error("Renderer bootstrap capability has already been consumed");
+        throw new AccessDenied("Renderer bootstrap capability has already been consumed");
       }
       bootstrapConsumedBy = event.sender.id;
       const sender = event.sender;
@@ -639,7 +359,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
       };
       sender.on("did-frame-navigate", resetBootstrap);
       const recovery = options.getRecovery();
-      return success({
+      return success<BootstrapSnapshot>({
         kernelVersion: options.kernelVersion,
         startedAt: options.startedAt,
         activePluginIds: options.plugins.getActivePluginIds(),
@@ -663,43 +383,44 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
       try {
       assertTrustedSender(event, options.getMainWindow, options.rendererUrl);
       observeSender(event.sender);
-      const request = kernelCallSchema.parse(payload);
+      const request = parseKernelCall(payload);
 
       switch (request.method) {
         case "command.provides":
-          return success(options.bus.provides(request.args.id));
+          return reply(request.method, options.bus.provides(request.args.id));
         case "window.hide":
           if (request.args.capability !== options.shellCapability) {
-            throw new Error("Renderer shell capability is invalid");
+            throw new AccessDenied("Renderer shell capability is invalid");
           }
           options.getMainWindow()?.hide();
-          return success(true);
+          return reply(request.method, true);
         case "window.show":
           if (request.args.capability !== options.shellCapability) {
-            throw new Error("Renderer shell capability is invalid");
+            throw new AccessDenied("Renderer shell capability is invalid");
           }
           options.getMainWindow()?.show();
           options.getMainWindow()?.focus();
-          return success(true);
+          return reply(request.method, true);
         case "window.quit":
           if (request.args.capability !== options.shellCapability) {
-            throw new Error("Renderer shell capability is invalid");
+            throw new AccessDenied("Renderer shell capability is invalid");
           }
           setImmediate(options.requestQuit);
-          return success(true);
+          return reply(request.method, true);
         case "config.get": {
           const pluginId = resolveUiPlugin(
             options.plugins,
             request.args.capability,
           );
-          return success(await options.config.get(pluginId));
+          return reply(request.method, await options.config.get(pluginId));
         }
         case "config.update": {
           const pluginId = resolveUiPlugin(
             options.plugins,
             request.args.capability,
           );
-          return success(
+          return reply(
+            request.method,
             await options.config.update(pluginId, request.args.patch),
           );
         }
@@ -709,7 +430,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "secrets:read",
           );
-          return success(await options.secrets.has(pluginId, request.args.key));
+          return reply(request.method, await options.secrets.has(pluginId, request.args.key));
         }
         case "secrets.set": {
           const pluginId = resolveUiPlugin(
@@ -722,7 +443,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.key,
             request.args.value,
           );
-          return success(true);
+          return reply(request.method, true);
         }
         case "secrets.delete": {
           const pluginId = resolveUiPlugin(
@@ -731,7 +452,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             "secrets:write",
           );
           await options.secrets.delete(pluginId, request.args.key);
-          return success(true);
+          return reply(request.method, true);
         }
         case "notifications.show": {
           const pluginId = resolveUiPlugin(
@@ -743,23 +464,24 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             pluginId,
             request.args.request,
           );
-          return success(true);
+          return reply(request.method, true);
         }
         case "setup.complete":
           if (request.args.capability !== options.shellCapability) {
-            throw new Error("Renderer shell capability is invalid");
+            throw new AccessDenied("Renderer shell capability is invalid");
           }
-          return success(await options.completeSetup());
+          return reply(request.method, await options.completeSetup());
         case "plugins.list":
           if (request.args.capability !== options.shellCapability) {
-            throw new Error("Renderer shell capability is invalid");
+            throw new AccessDenied("Renderer shell capability is invalid");
           }
-          return success(options.plugins.listCatalog());
+          return reply(request.method, options.plugins.listCatalog());
         case "plugins.setEnabled":
           if (request.args.capability !== options.shellCapability) {
-            throw new Error("Renderer shell capability is invalid");
+            throw new AccessDenied("Renderer shell capability is invalid");
           }
-          return success(
+          return reply(
+            request.method,
             await options.runWithPausedPluginReload(() =>
               options.plugins.setEnabled(
                 request.args.pluginId,
@@ -773,7 +495,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "loops.start",
           );
-          return success(await options.loops.start(request.args.input, pluginId));
+          return reply(request.method, await options.loops.start(request.args.input, pluginId));
         }
         case "loops.get": {
           const pluginId = resolveUiPlugin(
@@ -781,7 +503,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "loops.start",
           );
-          return success(options.loops.get(request.args.runId, pluginId));
+          return reply(request.method, options.loops.get(request.args.runId, pluginId));
         }
         case "loops.list": {
           const pluginId = resolveUiPlugin(
@@ -789,7 +511,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "loops.start",
           );
-          return success(options.loops.list(pluginId));
+          return reply(request.method, options.loops.list(pluginId));
         }
         case "loops.subscribe": {
           const pluginId = resolveUiPlugin(
@@ -816,7 +538,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             pluginId,
             dispose: () => subscription.dispose(),
           });
-          return success(subscriptionId);
+          return reply(request.method, subscriptionId);
         }
         case "loops.unsubscribe": {
           const pluginId = resolveUiPlugin(
@@ -832,11 +554,11 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             subscription.senderId !== event.sender.id ||
             subscription.pluginId !== pluginId
           ) {
-            return success(false);
+            return reply(request.method, false);
           }
           subscription.dispose();
           loopSubscriptions.delete(request.args.subscriptionId);
-          return success(true);
+          return reply(request.method, true);
         }
         case "loops.cancel": {
           const pluginId = resolveUiPlugin(
@@ -844,7 +566,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "loops.start",
           );
-          return success(options.loops.cancel(request.args.runId, pluginId));
+          return reply(request.method, options.loops.cancel(request.args.runId, pluginId));
         }
         case "loops.pause":
         case "loops.resume": {
@@ -853,7 +575,8 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "loops.start",
           );
-          return success(
+          return reply(
+            request.method,
             request.method === "loops.pause"
               ? options.loops.pause(request.args.runId, pluginId)
               : options.loops.resume(request.args.runId, pluginId),
@@ -866,18 +589,20 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
               request.args.capability,
               "interactions.read",
             );
-            return success(
+            return reply(
+              request.method,
               options.interactions
                 .listPending()
                 .filter(({ source }) => source.pluginId === pluginId),
             );
           }
-          return success(options.interactions.listPending());
+          return reply(request.method, options.interactions.listPending());
         case "interactions.respond":
           if (request.args.capability !== options.shellCapability) {
-            throw new Error("Renderer shell capability is invalid");
+            throw new AccessDenied("Renderer shell capability is invalid");
           }
-          return success(
+          return reply(
+            request.method,
             options.interactions.respond(
               request.args.interactionId,
               request.args.response,
@@ -889,7 +614,8 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.read",
           );
-          return success(
+          return reply(
+            request.method,
             options.personas.list(request.args.includeArchived === true),
           );
         }
@@ -899,7 +625,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.read",
           );
-          return success(options.personas.get(request.args.personaId));
+          return reply(request.method, options.personas.get(request.args.personaId));
         }
         case "personas.getDefault": {
           resolveUiPlugin(
@@ -907,7 +633,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.read",
           );
-          return success(options.personas.getDefault());
+          return reply(request.method, options.personas.getDefault());
         }
         case "personas.setDefault": {
           resolveUiPlugin(
@@ -915,7 +641,8 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.write",
           );
-          return success(
+          return reply(
+            request.method,
             await options.personas.setDefault(request.args.personaId),
           );
         }
@@ -925,7 +652,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.write",
           );
-          return success(await options.personas.create(request.args.candidate));
+          return reply(request.method, await options.personas.create(request.args.candidate));
         }
         case "personas.update": {
           resolveUiPlugin(
@@ -933,7 +660,8 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.write",
           );
-          return success(
+          return reply(
+            request.method,
             await options.personas.update(
               request.args.personaId,
               request.args.patch,
@@ -946,7 +674,8 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.read",
           );
-          return success(
+          return reply(
+            request.method,
             options.skills.list(request.args.includeArchived === true),
           );
         }
@@ -956,7 +685,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.read",
           );
-          return success(options.skills.get(request.args.skillId));
+          return reply(request.method, options.skills.get(request.args.skillId));
         }
         case "skills.create": {
           resolveUiPlugin(
@@ -964,7 +693,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.write",
           );
-          return success(await options.skills.create(request.args.candidate));
+          return reply(request.method, await options.skills.create(request.args.candidate));
         }
         case "skills.update": {
           resolveUiPlugin(
@@ -972,7 +701,8 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "personas.write",
           );
-          return success(
+          return reply(
+            request.method,
             await options.skills.update(
               request.args.skillId,
               request.args.patch,
@@ -986,13 +716,11 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             "personas.write",
           );
           await options.skills.archive(request.args.skillId);
-          return success(undefined);
+          return reply(request.method, undefined);
         }
         case "events.subscribe": {
           if (!options.plugins.hasDeclaredEvent(request.args.eventId)) {
-            throw new Error(
-              `Event ${request.args.eventId} is not declared by an active plugin`,
-            );
+            throw new AccessDenied("Event is unavailable");
           }
           const pluginId = resolveUiPlugin(
             options.plugins,
@@ -1018,7 +746,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             pluginId,
             dispose: () => subscription.dispose(),
           });
-          return success(subscriptionId);
+          return reply(request.method, subscriptionId);
         }
         case "events.unsubscribe": {
           const pluginId = resolveUiPlugin(
@@ -1033,11 +761,11 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             subscription.senderId !== event.sender.id ||
             subscription.pluginId !== pluginId
           ) {
-            return success(false);
+            return reply(request.method, false);
           }
           subscription.dispose();
           eventSubscriptions.delete(request.args.subscriptionId);
-          return success(true);
+          return reply(request.method, true);
         }
         case "models.list": {
           resolveUiPlugin(
@@ -1045,7 +773,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "models.read",
           );
-          return success(options.models.listModels());
+          return reply(request.method, options.models.listModels());
         }
         case "cost.summary": {
           resolveUiPlugin(
@@ -1053,7 +781,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "cost.read",
           );
-          return success(options.costs.summary());
+          return reply(request.method, options.costs.summary());
         }
         case "cost.subscribe": {
           const pluginId = resolveUiPlugin(
@@ -1076,7 +804,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             pluginId,
             dispose: () => subscription.dispose(),
           });
-          return success(subscriptionId);
+          return reply(request.method, subscriptionId);
         }
         case "cost.unsubscribe": {
           const pluginId = resolveUiPlugin(
@@ -1092,11 +820,11 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             subscription.senderId !== event.sender.id ||
             subscription.pluginId !== pluginId
           ) {
-            return success(false);
+            return reply(request.method, false);
           }
           subscription.dispose();
           costSubscriptions.delete(request.args.subscriptionId);
-          return success(true);
+          return reply(request.method, true);
         }
         case "files.copyWorkspaceFiles": {
           const pluginId = resolveUiPlugin(
@@ -1112,7 +840,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             ),
           );
           await writeNativeFileClipboard(nativePaths);
-          return success(true);
+          return reply(request.method, true);
         }
         case "files.readClipboardPaths": {
           resolveUiPlugin(
@@ -1120,7 +848,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
             request.args.capability,
             "workspace.manage",
           );
-          return success(await readNativeFileClipboard());
+          return reply(request.method, await readNativeFileClipboard());
         }
         case "files.openWorkspaceFile": {
           const pluginId = resolveUiPlugin(
@@ -1137,7 +865,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
           if (openError.length > 0) {
             throw new Error(openError);
           }
-          return success(true);
+          return reply(request.method, true);
         }
         case "files.revealWorkspaceFile": {
           const pluginId = resolveUiPlugin(
@@ -1152,8 +880,11 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
               request.args.path,
             ),
           );
-          return success(true);
+          return reply(request.method, true);
         }
+        default:
+          request satisfies never;
+          throw new Error("Unhandled kernel method");
       }
       } catch (error) {
         return failure(error);
@@ -1165,7 +896,7 @@ export function registerIpcBridge(options: IpcBridgeOptions): () => Promise<void
     try {
       assertTrustedSender(event, options.getMainWindow, options.rendererUrl);
       observeSender(event.sender);
-      const request = startDragSchema.parse(payload);
+      const request = workspaceFiles.parse(payload);
       const pluginId = resolveUiPlugin(
         options.plugins,
         request.capability,
