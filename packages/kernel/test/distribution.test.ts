@@ -70,6 +70,30 @@ function secretSource() {
 }
 
 describe("defineDistribution", () => {
+  it("copies and freezes optional packaging metadata", () => {
+    expect(minimalDistribution).not.toHaveProperty("branding");
+    const branding = { appName: "Borg Code", bundleId: "org.example.code", icon: "assets/code.icns" };
+    const result = defineDistribution({ ...minimalDistribution, branding });
+    expect(result.branding).toEqual(branding);
+    expect(result.branding).not.toBe(branding);
+    expect(Object.isFrozen(result.branding)).toBe(true);
+  });
+
+  it("reports all branding errors on definition and on a hand-built distribution", () => {
+    const invalid = {
+      ...minimalDistribution,
+      branding: { appName: " ", bundleId: "bad..id", icon: "../app.icns" },
+    };
+    const errors = /branding\.appName[\s\S]*branding\.bundleId[\s\S]*branding\.icon/;
+    expect(() => defineDistribution(invalid)).toThrow(errors);
+    expect(rejectionKernel(invalid, [])).toThrow(errors);
+    for (const icon of ["/absolute", "C:\\icon", "..\\icon", "assets/../../icon", ""]) {
+      expect(() => defineDistribution({
+        ...minimalDistribution, branding: { appName: "Test", bundleId: "org.test", icon },
+      })).toThrow(/branding\.icon/);
+    }
+  });
+
   it("normalizes string entries and freezes the result", () => {
     const distribution = defineDistribution({
       id: "example.freeze",

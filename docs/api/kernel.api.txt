@@ -143,12 +143,19 @@ export interface DistributionPluginEntry {
     /** Defaults to true. */
     readonly enabled?: boolean;
 }
+/** Build metadata only. The icon is relative to the distribution package. */
+export interface DistributionBranding {
+    readonly appName: string;
+    readonly bundleId: string;
+    readonly icon?: string;
+}
 export interface DistributionDefinition {
     readonly id: string;
     readonly name: string;
     readonly version: string;
     /** Range checked against KERNEL_API_VERSION. Same syntax as plugin `engines.borg`. */
     readonly kernel: string;
+    readonly branding?: DistributionBranding;
     readonly plugins: readonly (string | DistributionPluginEntry)[];
     readonly defaults?: {
         /** Model preferences ("providerId:modelId") for model requests that name no provider or model. Persona preferences are unaffected. */
@@ -167,6 +174,7 @@ export interface Distribution {
     readonly name: string;
     readonly version: string;
     readonly kernel: string;
+    readonly branding?: DistributionBranding;
     readonly plugins: readonly {
         readonly id: string;
         readonly enabled: boolean;
@@ -324,7 +332,7 @@ export interface HostModules {
 export { KERNEL_API_VERSION, KERNEL_VERSION, createKernel, } from "./create-kernel";
 export type { CreateKernelOptions, Kernel, KernelHost, } from "./create-kernel";
 export { defineDistribution } from "./distribution";
-export type { Distribution, DistributionDefinition, DistributionPluginEntry, } from "./distribution";
+export type { Distribution, DistributionBranding, DistributionDefinition, DistributionPluginEntry, } from "./distribution";
 export { CommandEventBus } from "./command-event-bus";
 export { CAPACITY_CEILINGS, CLASSIFICATION_ORDER, ClassificationService, capacityCeiling, compareClassification, exceedsCapacity, maxClassification, type ClassificationSnapshot, } from "./classification-service";
 export { ExecutionSecurityService, type ExecutionBindIntent, type ExecutionBinding, type ParentExecutionGrant, } from "./execution-security";

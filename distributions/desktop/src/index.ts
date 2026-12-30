@@ -3,6 +3,7 @@ import { defineDistribution } from "@borg-agent/kernel/distribution";
 export const desktopDistribution = defineDistribution({
   id: "borg.desktop",
   name: "Borg Desktop",
+  branding: { appName: "Borg", bundleId: "com.danielgerlag.borg" },
   version: "0.1.0",
   kernel: "^0.2.0",
   plugins: [
