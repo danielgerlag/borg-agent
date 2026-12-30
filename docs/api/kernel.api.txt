@@ -620,10 +620,13 @@ export declare const modelCallRecordSchema: z.ZodDiscriminatedUnion<[z.ZodObject
     outputDigest: z.ZodString;
     result: z.ZodReadonly<z.ZodObject<{
         content: z.ZodOptional<z.ZodString>;
-        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodUnion<readonly [z.ZodObject<{
             text: z.ZodString;
             signature: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>>>>>;
+        }, z.core.$strict>, z.ZodObject<{
+            type: z.ZodLiteral<"redacted_thinking">;
+            data: z.ZodString;
+        }, z.core.$strict>]>>>>>;
         toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
             id: z.ZodString;
             name: z.ZodString;

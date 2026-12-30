@@ -68,15 +68,24 @@ function textStreamFrames(text = "Hello from Claude"): string[] {
   ];
 }
 
-function toolStreamFrames(): string[] {
+function toolStreamFrames(withThinking = false): string[] {
+  const reasoning = withThinking ? [
+    { type: "content_block_start", index: 0, content_block: { type: "redacted_thinking", data: "opaque+/==" } },
+    { type: "content_block_stop", index: 0 },
+    { type: "content_block_start", index: 1, content_block: { type: "thinking", thinking: "private" } },
+    { type: "content_block_delta", index: 1, delta: { type: "signature_delta", signature: "signature" } },
+    { type: "content_block_stop", index: 1 },
+  ] : [];
+  const index = withThinking ? 2 : 0;
   return [
     `event: message_start\ndata: ${JSON.stringify({
       type: "message_start",
       message: { usage: { input_tokens: 6, output_tokens: 0 } },
     })}`,
+    ...reasoning.map((event) => `data: ${JSON.stringify(event)}`),
     `event: content_block_start\ndata: ${JSON.stringify({
       type: "content_block_start",
-      index: 0,
+      index,
       content_block: {
         type: "tool_use",
         id: "call_1",
@@ -86,17 +95,17 @@ function toolStreamFrames(): string[] {
     })}`,
     `event: content_block_delta\ndata: ${JSON.stringify({
       type: "content_block_delta",
-      index: 0,
+      index,
       delta: { type: "input_json_delta", partial_json: '{"text":' },
     })}`,
     `event: content_block_delta\ndata: ${JSON.stringify({
       type: "content_block_delta",
-      index: 0,
+      index,
       delta: { type: "input_json_delta", partial_json: '"hi"}' },
     })}`,
     `event: content_block_stop\ndata: ${JSON.stringify({
       type: "content_block_stop",
-      index: 0,
+      index,
     })}`,
     `event: message_delta\ndata: ${JSON.stringify({
       type: "message_delta",
@@ -145,7 +154,9 @@ describe("Anthropic request conversion", () => {
       { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "private" } },
       { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } },
       { type: "content_block_stop", index: 0 },
+      { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
       { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "visible" } },
+      { type: "content_block_stop", index: 1 },
       { type: "message_stop" },
     ];
     const thinking = { type: "enabled", budget_tokens: 1024 };
@@ -445,7 +456,8 @@ describe("AnthropicProvider", () => {
     });
   });
 
-  it("maps tool calls and a tool-result second turn", async () => {
+  it("preserves redacted and signed thinking in order on the tool-result turn", async () => {
+    const onToken = vi.fn();
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as {
         readonly messages: readonly { readonly role: string }[];
@@ -453,7 +465,7 @@ describe("AnthropicProvider", () => {
       if (body.messages.some((message) => message.role === "assistant")) {
         return sseResponse(textStreamFrames("Used the tool"));
       }
-      return sseResponse(toolStreamFrames());
+      return sseResponse(toolStreamFrames(true));
     });
     const provider = new AnthropicProvider({
       fetchImpl,
@@ -473,7 +485,10 @@ describe("AnthropicProvider", () => {
       },
       createProviderDispatchPermit(),
       new AbortController().signal,
+      onToken,
     );
+    expect(onToken).not.toHaveBeenCalled();
+    expect(first.content).toBeUndefined();
     expect(first.toolCalls).toEqual([
       { id: "call_1", name: "tools.echo", input: { text: "hi" } },
     ]);
@@ -486,6 +501,7 @@ describe("AnthropicProvider", () => {
           {
             role: "assistant",
             content: "",
+            reasoning: first.reasoning,
             toolCalls: first.toolCalls,
           },
           {
@@ -506,6 +522,36 @@ describe("AnthropicProvider", () => {
       new AbortController().signal,
     );
     expect(second.content).toBe("Used the tool");
+    expect(JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body)).messages[1]).toEqual({
+      role: "assistant",
+      content: [
+        { type: "redacted_thinking", data: "opaque+/==" },
+        { type: "thinking", thinking: "private", signature: "signature" },
+        { type: "tool_use", id: "call_1", name: "tools_echo", input: { text: "hi" } },
+      ],
+    });
+  });
+
+  it.each([
+    { type: "redacted_thinking" },
+    { type: "redacted_thinking", data: "" },
+    { type: "redacted_thinking", data: { malformed: "opaque" } },
+    { type: "thinking", thinking: "unsigned" },
+  ])("rejects malformed $type without exposing payloads or returning tools", async (content_block) => {
+    const frames = toolStreamFrames(true);
+    frames[1] = `data: ${JSON.stringify({ type: "content_block_start", index: 0, content_block })}`;
+    const provider = new AnthropicProvider({
+      fetchImpl: async () => sseResponse(frames),
+      getApiKey: async () => "sk-ant-test",
+    });
+    const onToken = vi.fn();
+    await expect(provider.complete({
+      modelId: ANTHROPIC_DEFAULT_MODEL,
+      messages: [{ role: "user", content: "echo" }],
+      tools: [{ id: "tools.echo", description: "Echo", inputSchema: { type: "object" } }],
+    }, createProviderDispatchPermit(), new AbortController().signal, onToken))
+      .rejects.toEqual(new Error(SAFE_ANTHROPIC_ERRORS.protocol));
+    expect(onToken).not.toHaveBeenCalled();
   });
 
   it("aborts, rejects unknown aliases, and maps status codes without leaking secrets", async () => {

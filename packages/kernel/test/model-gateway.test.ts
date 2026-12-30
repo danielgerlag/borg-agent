@@ -10,6 +10,7 @@ import {
   IndeterminateModelCallError,
   ModelGateway,
   type ModelGatewayExecutionPort,
+  type ModelGatewayOptions,
   ModelInputDeniedError,
   ModelOperationConflictError,
   ModelOutputDeniedError,
@@ -129,6 +130,7 @@ interface SecurityState {
 }
 
 interface HarnessOptions {
+  readonly gatewayOptions?: ModelGatewayOptions;
   readonly backend?: MemoryConfigStore;
   readonly security?: SecurityState;
   readonly closed?: boolean;
@@ -384,6 +386,7 @@ function createHarness(options: HarnessOptions = {}) {
   const costs = options.costs ?? new CostLedger();
   const gateway = new ModelGateway({
     journal,
+    options: options.gatewayOptions ?? {},
     executions: { summary: snapshot, observe, commitIfCurrent },
     scanners: { scan },
     authorizer: { authorize },
@@ -601,12 +604,18 @@ describe("ModelGateway provider boundary", () => {
           { type: "text", text: "tion" },
           { type: "file", filename: "report.txt", mediaType: "text/plain", text: "report text" },
         ] },
-        { role: "assistant", content: "answer", reasoning: [{ text: "prior thinking", signature: "input-signature" }] },
+        { role: "assistant", content: "answer", reasoning: [
+          { text: "prior thinking", signature: "input-signature" },
+          { type: "redacted_thinking", data: "opaque-input" },
+        ] },
       ],
       generation: { temperature: 0, maxTokens: 50 },
       providerOptions: { [PROVIDER_ID]: options, "other.id": { private: "unrelated" } },
     } as const;
-    const reasoning = [{ text: "signed thinking", signature: "output-signature" }];
+    const reasoning = [
+      { text: "signed thinking", signature: "output-signature" },
+      { type: "redacted_thinking", data: "opaque-output" },
+    ] as const;
     const complete = vi.fn(async (_request: ProviderCompletionRequest, permit: ProviderDispatchPermit) => {
       await permit.commit();
       return { ...providerResult("answer"), reasoning };
@@ -626,6 +635,8 @@ describe("ModelGateway provider boundary", () => {
     }
     expect(input).not.toContain("unrelated");
     expect(input).not.toContain("YQ==");
+    expect(input).not.toContain("opaque-input");
+    expect(harness.scan.mock.calls[1]?.[0].text).not.toContain("opaque-output");
     expect(harness.scan.mock.calls[1]?.[0].text).toContain("signed thinking");
     expect(harness.scan.mock.calls[1]?.[0].text).toContain("output-signature");
     expect(harness.authorize.mock.calls.map(([call]) => call.payloadClassification)).toEqual(["internal", "internal"]);
@@ -634,6 +645,10 @@ describe("ModelGateway provider boundary", () => {
     expect(onApprovedToken.mock.calls).toEqual([["answer"], ["answer"]]);
     for (const changed of [
       { generation: { temperature: 1 } },
+      { messages: [request.messages[0], {
+        ...request.messages[1],
+        reasoning: [request.messages[1].reasoning[0], { type: "redacted_thinking", data: "changed" }],
+      }] },
       { providerOptions: { [PROVIDER_ID]: { prompt: "changed" } } },
       { messages: [{ role: "user", content: [{ type: "image", mediaType: "image/png", data: "Yg==" }] }] },
     ] as const) {
@@ -641,6 +656,18 @@ describe("ModelGateway provider boundary", () => {
         .rejects.toThrow(ModelOperationConflictError);
     }
     expect(complete).toHaveBeenCalledOnce();
+  });
+
+  it("counts opaque reasoning against the output hold limit", async () => {
+    const harness = createHarness({ gatewayOptions: { maxHeldOutputBytes: 128 } });
+    registerProvider(harness.gateway, async (_request, permit) => {
+      await permit.commit();
+      return { ...providerResult("ok"), reasoning: [{ type: "redacted_thinking", data: "opaque".repeat(32) }] };
+    });
+    await expect(harness.gateway.complete(PRINCIPAL, modelRequest(), new AbortController().signal))
+      .rejects.toThrow(/hold limit/);
+    expect(durableSnapshot(harness.backend)).not.toContain("opaque");
+    expect(harness.scan).toHaveBeenCalledOnce();
   });
 
   it("blocks marked file text before dispatch and marked reasoning before delivery", async () => {

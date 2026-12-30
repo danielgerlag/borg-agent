@@ -7,6 +7,7 @@ import {
   type ModelCompletionRequest,
   type ModelCompletionResult,
   type ModelMessage,
+  type ModelReasoningBlock,
   type ModelToolCall,
   type ProviderDispatchPermit,
   type ProviderEgress,
@@ -306,6 +307,10 @@ function convertMessage(
   if (message.role === "assistant") {
     const content: Record<string, unknown>[] = [];
     for (const block of message.reasoning ?? []) {
+      if ("data" in block) {
+        content.push({ type: "redacted_thinking", data: block.data });
+        continue;
+      }
       if (!block.signature) throw new UnsupportedModelInputError("reasoning");
       content.push({ type: "thinking", thinking: block.text, signature: block.signature });
     }
@@ -385,11 +390,11 @@ export interface AnthropicProviderOptions {
   getApiKey(): Promise<string | undefined>;
 }
 
-interface ToolBlockState {
-  readonly id: string;
-  readonly name: string;
-  json: string;
-}
+type BlockState =
+  | { type: "thinking"; text: string; signature: string }
+  | { type: "redacted_thinking"; data: string }
+  | { type: "text" }
+  | { type: "tool_use"; id: string; name: string; json: string };
 
 export class AnthropicProvider implements LlmProviderContribution {
   readonly id = ANTHROPIC_PROVIDER_ID;
@@ -534,10 +539,11 @@ export class AnthropicProvider implements LlmProviderContribution {
       cachedInputTokens: 0,
       cacheWriteTokens: 0,
     };
-    const toolBlocks = new Map<number, ToolBlockState>();
+    let active: BlockState | undefined;
+    let nextIndex = 0;
+    let pastReasoning = false;
     const finishedTools: ModelToolCall[] = [];
-    const thinking = new Map<number, { text: string; signature: string }>();
-    const reasoning: { text: string; signature: string }[] = [];
+    const reasoning: ModelReasoningBlock[] = [];
     let completed = false;
 
     const publishUsage = async (): Promise<void> => {
@@ -624,79 +630,70 @@ export class AnthropicProvider implements LlmProviderContribution {
         return;
       }
       if (type === "content_block_start") {
-        const index = asIndex(payload.index);
-        const block =
-          payload.content_block && typeof payload.content_block === "object"
-            ? (payload.content_block as Record<string, unknown>)
-            : {};
-        if (block.type === "thinking") {
-          thinking.set(index, {
-            text: typeof block.thinking === "string" ? block.thinking : "",
-            signature: typeof block.signature === "string" ? block.signature : "",
-          });
-        }
-        if (block.type === "tool_use") {
+        if (active || payload.index !== nextIndex) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+        const block = payload.content_block as Record<string, unknown> | undefined;
+        // The model contract represents reasoning first, followed by text and tools.
+        // Reject unrepresentable order instead of changing a signed turn on replay.
+        if (block?.type === "redacted_thinking") {
+          if (pastReasoning || typeof block.data !== "string" || !block.data) {
+            throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+          }
+          active = { type: "redacted_thinking", data: block.data };
+        } else if (block?.type === "thinking") {
+          if (pastReasoning || typeof block.thinking !== "string" ||
+              (block.signature !== undefined && typeof block.signature !== "string")) {
+            throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+          }
+          active = { type: "thinking", text: block.thinking, signature: block.signature ?? "" };
+        } else if (block?.type === "tool_use") {
           if (typeof block.id !== "string" || typeof block.name !== "string") {
             throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
           }
-          toolBlocks.set(index, {
-            id: block.id,
-            name: tools.resolve(block.name),
-            json: "",
-          });
+          pastReasoning = true;
+          active = { type: "tool_use", id: block.id, name: tools.resolve(block.name), json: "" };
+        } else if (block?.type === "text" && typeof block.text === "string" && !finishedTools.length) {
+          pastReasoning = true;
+          active = { type: "text" };
+          if (block.text) {
+            text += block.text;
+            await onToken?.(block.text);
+          }
+        } else {
+          throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         }
         return;
       }
       if (type === "content_block_delta") {
-        const index = asIndex(payload.index);
-        const delta =
-          payload.delta && typeof payload.delta === "object"
-            ? (payload.delta as Record<string, unknown>)
-            : {};
-        if (delta.type === "thinking_delta" || delta.type === "signature_delta") {
-          const block = thinking.get(index);
-          const chunk = delta.type === "thinking_delta" ? delta.thinking : delta.signature;
-          if (!block || typeof chunk !== "string") throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
-          if (delta.type === "thinking_delta") block.text += chunk;
-          else block.signature += chunk;
-          return;
-        }
-        if (delta.type === "text_delta" && typeof delta.text === "string") {
-          if (delta.text.length > 0) {
+        if (!active || payload.index !== nextIndex) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+        const delta = payload.delta as Record<string, unknown> | undefined;
+        if (active.type === "thinking" && delta?.type === "thinking_delta" && typeof delta.thinking === "string") {
+          active.text += delta.thinking;
+        } else if (active.type === "thinking" && delta?.type === "signature_delta" && typeof delta.signature === "string") {
+          active.signature += delta.signature;
+        } else if (active.type === "text" && delta?.type === "text_delta" && typeof delta.text === "string") {
+          if (delta.text) {
             text += delta.text;
-            if (onToken) {
-              await onToken(delta.text);
-            }
+            await onToken?.(delta.text);
           }
-        }
-        if (
-          delta.type === "input_json_delta" &&
-          typeof delta.partial_json === "string"
-        ) {
-          const block = toolBlocks.get(index);
-          if (block) {
-            block.json += delta.partial_json;
-          }
+        } else if (active.type === "tool_use" && delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
+          active.json += delta.partial_json;
+        } else {
+          throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         }
         return;
       }
       if (type === "content_block_stop") {
-        const index = asIndex(payload.index);
-        const thought = thinking.get(index);
-        if (thought) {
-          if (!thought.signature) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
-          reasoning.push(thought);
-          thinking.delete(index);
+        if (!active || payload.index !== nextIndex) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+        if (active.type === "thinking") {
+          if (!active.signature) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+          reasoning.push({ text: active.text, signature: active.signature });
+        } else if (active.type === "redacted_thinking") {
+          reasoning.push(active);
+        } else if (active.type === "tool_use") {
+          finishedTools.push({ id: active.id, name: active.name, input: parseToolInput(active.json) });
         }
-        const block = toolBlocks.get(index);
-        if (block) {
-          finishedTools.push({
-            id: block.id,
-            name: block.name,
-            input: parseToolInput(block.json),
-          });
-          toolBlocks.delete(index);
-        }
+        active = undefined;
+        nextIndex++;
         return;
       }
       if (type === "message_delta") {
@@ -705,7 +702,7 @@ export class AnthropicProvider implements LlmProviderContribution {
         return;
       }
       if (type === "message_stop") {
-        if (toolBlocks.size > 0 || thinking.size > 0) {
+        if (active) {
           throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         }
         completed = true;
@@ -805,10 +802,6 @@ function asNonnegativeInteger(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0
     ? value
     : 0;
-}
-
-function asIndex(value: unknown): number {
-  return typeof value === "number" && Number.isInteger(value) ? value : -1;
 }
 
 function isAbortError(error: unknown): boolean {

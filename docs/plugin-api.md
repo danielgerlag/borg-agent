@@ -157,7 +157,7 @@ const response = await ctx.models.complete({
 
 User messages can include `{ type: "image", mediaType: "image/png", data: base64 }` (PNG, JPEG, WebP or GIF). Anthropic also accepts inline plain-text files. All media inherits the execution classification. The scanner checks text parts, file names and text, reasoning and provider options. It does not decode images or perform OCR. The inline protocol accepts no local paths or URLs.
 
-Assistant messages and completion results can carry `reasoning`, an array of `{ text, signature? }` blocks. Forward approved blocks unchanged with the assistant message when continuing a conversation. Anthropic preserves signed thinking blocks. Reasoning is scanned and subject to the same output release and replay rules as content, and stays out of visible token events.
+Assistant messages and completion results can carry `reasoning`, an array of `{ text, signature? }` or `{ type: "redacted_thinking", data }` blocks. Forward approved blocks unchanged with the assistant message when continuing a conversation. Anthropic preserves signed and redacted blocks in order before text and tools. Both count towards size limits and replay identity. The scanner checks text and signatures. Treat opaque data as private provider state and keep it out of scans, diagnostics and logs. Reasoning stays out of visible token events.
 
 ### `ctx.loops`
 

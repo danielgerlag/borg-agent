@@ -73,11 +73,13 @@ function textFrames(text: string): string[] {
         },
       },
     })}`,
+    'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
     `event: content_block_delta\ndata: ${JSON.stringify({
       type: "content_block_delta",
       index: 0,
       delta: { type: "text_delta", text },
     })}`,
+    'data: {"type":"content_block_stop","index":0}',
     `event: message_delta\ndata: ${JSON.stringify({
       type: "message_delta",
       usage: { output_tokens: 4 },

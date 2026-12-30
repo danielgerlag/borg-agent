@@ -1417,6 +1417,7 @@ function stableJson(value: unknown): string {
 
 function scanReasoning(fields: string[], prefix: string, reasoning: ModelMessage["reasoning"]) {
   reasoning?.forEach((block, index) => {
+    if ("data" in block) return; // Opaque provider state, never diagnostic text.
     fields.push(scanField(`${prefix}.reasoning.${index}.text`, block.text));
     if (block.signature) fields.push(scanField(`${prefix}.reasoning.${index}.signature`, block.signature));
   });
