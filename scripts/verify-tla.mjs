@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const TLA_VERSION = "v1.8.0";
 const TLA_JAR_URL = `https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar`;
 const TLA_JAR_SHA256 =
-  "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b";
+  "660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8";
 const DEFAULT_CONTAINER_IMAGE =
   "docker.io/library/eclipse-temurin:21-jre-alpine";
 
