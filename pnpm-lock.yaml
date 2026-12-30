@@ -160,15 +160,43 @@ importers:
       '@borg/distribution-print-bench':
         specifier: workspace:*
         version: link:../../distributions/print-bench
-      '@borg/example-hello-world':
-        specifier: workspace:*
-        version: link:../../examples/hello-world
-      '@borg/example-print-bench':
-        specifier: workspace:*
-        version: link:../../examples/print-bench
       '@borg/host-services':
         specifier: workspace:*
         version: link:../../packages/host-services
+      '@borg/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
+      lucide-solid:
+        specifier: ^1.34.0
+        version: 1.34.0(solid-js@1.9.15)
+      solid-js:
+        specifier: ^1.9.15
+        version: 1.9.15
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
+    devDependencies:
+      '@tailwindcss/vite':
+        specifier: ^4.3.3
+        version: 4.3.3(vite@8.2.2(@types/node@26.3.0)(jiti@2.7.0))
+      electron:
+        specifier: ^44.0.0
+        version: 44.0.0(supports-color@7.2.0)
+      tailwindcss:
+        specifier: ^4.3.3
+        version: 4.3.3
+      vite:
+        specifier: ^8.2.2
+        version: 8.2.2(@types/node@26.3.0)(jiti@2.7.0)
+      vite-plugin-solid:
+        specifier: ^2.11.14
+        version: 2.11.14(solid-js@1.9.15)(supports-color@7.2.0)(vite@8.2.2(@types/node@26.3.0)(jiti@2.7.0))
+
+  distributions/desktop:
+    dependencies:
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       '@borg/plugin-a2a':
         specifier: workspace:*
         version: link:../../plugins/a2a
@@ -277,46 +305,15 @@ importers:
       '@borg/plugin-usage':
         specifier: workspace:*
         version: link:../../plugins/usage
-      '@borg/ui-kit':
-        specifier: workspace:*
-        version: link:../../packages/ui-kit
-      lucide-solid:
-        specifier: ^1.34.0
-        version: 1.34.0(solid-js@1.9.15)
-      solid-js:
-        specifier: ^1.9.15
-        version: 1.9.15
-      zod:
-        specifier: 4.6.5
-        version: 4.6.5
-    devDependencies:
-      '@tailwindcss/vite':
-        specifier: ^4.3.3
-        version: 4.3.3(vite@8.2.2(@types/node@26.3.0)(jiti@2.7.0))
-      electron:
-        specifier: ^44.0.0
-        version: 44.0.0(supports-color@7.2.0)
-      tailwindcss:
-        specifier: ^4.3.3
-        version: 4.3.3
-      vite:
-        specifier: ^8.2.2
-        version: 8.2.2(@types/node@26.3.0)(jiti@2.7.0)
-      vite-plugin-solid:
-        specifier: ^2.11.14
-        version: 2.11.14(solid-js@1.9.15)(supports-color@7.2.0)(vite@8.2.2(@types/node@26.3.0)(jiti@2.7.0))
-
-  distributions/desktop:
-    dependencies:
-      '@borg-agent/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
 
   distributions/hello-world:
     dependencies:
       '@borg-agent/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@borg/example-hello-world':
+        specifier: workspace:*
+        version: link:../../examples/hello-world
       '@borg/harness':
         specifier: workspace:*
         version: link:../../packages/harness
@@ -326,6 +323,9 @@ importers:
       '@borg-agent/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@borg/example-print-bench':
+        specifier: workspace:*
+        version: link:../../examples/print-bench
       '@borg/harness':
         specifier: workspace:*
         version: link:../../packages/harness

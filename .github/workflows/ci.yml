@@ -63,3 +63,7 @@ jobs:
         run: npx --yes pnpm@12.0.0 test
       - name: Electron tests
         run: xvfb-run -a npx --yes pnpm@12.0.0 test:e2e
+      - name: Check generated plugin registries
+        run: git diff --exit-code -- apps/desktop/src/main/bundled-plugins.ts apps/desktop/src/renderer/bundled-ui-plugins.ts
+      - name: Smoke-test the deployed desktop and all bundled plugins
+        run: xvfb-run -a npx --yes pnpm@12.0.0 verify:deploy
