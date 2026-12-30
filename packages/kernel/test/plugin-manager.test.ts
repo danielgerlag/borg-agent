@@ -45,6 +45,7 @@ import {
   ScannerRegistry,
   satisfiesBorgEngine,
   SecretFacade,
+  SkillService,
   StoreFacade,
   ToolService,
   TrustAuthorizer,
@@ -619,6 +620,72 @@ describe("PluginManager", () => {
     await expect(bus.invoke(ping, { value: "owner" })).resolves.toEqual({
       echoed: "owner",
     });
+  });
+
+  it("checks each method against effective grants and revokes cached handles", async () => {
+    const persistence = new PersistenceRegistry();
+    persistence.registerConfigStore("test.config", new MemoryConfigStore());
+    const skills = new SkillService(new StoreFacade(persistence));
+    await skills.initialize();
+    const manager = new PluginManager(new CommandEventBus(), "0.1.0", { skills });
+    const changed = defineEvent({ id: "test.changed", payload: z.object({}) });
+    const manifest = {
+      id: "test.scoped",
+      version: "0.1.0",
+      engines: { borg: "^0.1.0" },
+      main: "test.scoped/main",
+      permissions: ["personas.read", "personas.write"],
+      contributes: { events: [changed.id] },
+    };
+    const contexts: PluginContext[] = [];
+    const source = {
+      manifest,
+      isolation: { grantedPermissions: ["personas.read"] },
+      loadMain: async () => definePlugin({
+        ...manifest,
+        activate(context) { contexts.push(context); },
+      }),
+    };
+    await manager.activate(source);
+    const original = contexts[0]!;
+    const handle = original.capability("borg.skills", "^1");
+    expect(handle.list()).toEqual([]);
+    expect(() => handle.archive("test.skill")).toThrow(/was not granted permission personas.write/);
+    expect(manager.hasPermission(manifest.id, "personas.write")).toBe(false);
+    expect(manager.listCatalog()[0]?.isolation).toEqual({
+      declaredPermissions: manifest.permissions,
+      grantedPermissions: ["personas.read"],
+    });
+    await manager.deactivate(manifest.id);
+    expect(() => handle.list()).toThrow(/no longer active/);
+    expect(() => original.capability("borg.skills", "^1")).toThrow(/no longer active/);
+    await manager.activate(source);
+    expect(() => original.bus.emit(changed, {})).toThrow(/outside its active lifecycle/);
+    await contexts[1]!.bus.emit(changed, {});
+    await manager.deactivate(manifest.id);
+  });
+
+  it("rolls back an earlier registration when another fails during commit", async () => {
+    const bus = new CommandEventBus();
+    const manager = new PluginManager(bus, "0.1.0");
+    const manifest = createSource("test.partial").manifest as BorgPluginManifest;
+    const register = vi.spyOn(bus, "handle");
+    await expect(manager.activate({
+      manifest,
+      loadMain: async () => definePlugin({
+        ...manifest,
+        activate(context) {
+          context.bus.handle(ping, ({ value }) => ({ echoed: value }));
+          context.bus.handle(ping, ({ value }) => ({ echoed: value }));
+          expect(register).not.toHaveBeenCalled();
+        },
+      }),
+    })).rejects.toThrow(/already handled/);
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(bus.provides(ping)).toBe(false);
+    await manager.activate(createSource("test.replacement"));
+    await expect(bus.invoke(ping, { value: "ok" })).resolves.toEqual({ echoed: "ok" });
+    await manager.deactivateAll();
   });
 
   it("does not publish a command when activation later fails", async () => {
