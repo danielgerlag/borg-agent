@@ -223,9 +223,8 @@ function pluginsForDistribution(
 export function createKernel(options: CreateKernelOptions): Kernel {
   const distribution = resolveDistribution(options);
   const availablePlugins = pluginsForDistribution(distribution, options.plugins);
-  // #39 removes these built-in fallbacks.
   const fallbackPreferences =
-    distribution?.defaults.models ?? ["borg.mock-llm:mock:scripted"];
+    distribution?.defaults.models ?? [];
   const detachedResults = distribution?.policy.detachedResults;
   const defaultDisabled =
     distribution?.plugins
@@ -273,7 +272,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
       fallbackPreferences,
     },
   });
-  const personas = new PersonaService(store);
+  const personas = new PersonaService(store, fallbackPreferences);
   const skills = new SkillService(store);
   const memory = new MemoryFacade();
   const prompts = new PromptAssembler(personas, memory, skills);

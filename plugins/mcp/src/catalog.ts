@@ -135,7 +135,7 @@ export class McpCatalogManager {
   async prepare(scope: ToolProviderScope): Promise<PreparedToolCatalog> {
     const persona =
       scope.persona ??
-      (scope.personaId ? this.#context.personas.get(scope.personaId) : undefined);
+      (scope.personaId ? this.#context.capability("borg.personas", "^1").get(scope.personaId) : undefined);
     const catalog = new McpPreparedCatalog(
       this.#context,
       scope,
@@ -173,9 +173,9 @@ export class McpCatalogManager {
 
   #persona(personaId?: string): Persona | undefined {
     if (personaId) {
-      return this.#context.personas.get(personaId);
+      return this.#context.capability("borg.personas", "^1").get(personaId);
     }
-    return this.#context.personas.getDefault();
+    return this.#context.capability("borg.personas", "^1").getDefault();
   }
 
   async #probe(
@@ -568,7 +568,7 @@ async function openTransport(
 ): Promise<McpTransport> {
   if (config.transport === "stdio") {
     return StdioTransport.open({
-      process: context.process,
+      process: context.capability("borg.process", "^1"),
       command: config.command,
       args: config.arguments,
       env: resolved.env,
@@ -581,14 +581,14 @@ async function openTransport(
   }
   if (config.transport === "sse") {
     return LegacySseTransport.open({
-      http: context.http,
+      http: context.capability("borg.http", "^1"),
       url: config.url,
       headers: resolved.headers,
       signal,
     });
   }
   return new StreamableHttpTransport({
-    http: context.http,
+    http: context.capability("borg.http", "^1"),
     url: config.url,
     headers: resolved.headers,
     signal,

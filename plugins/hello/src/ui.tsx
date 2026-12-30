@@ -1,5 +1,5 @@
 import { helloGetStatus } from "./contract";
-import { defineUiPlugin } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { Panel, TextField } from "@borg/ui-kit";
 import { Activity, CircleAlert, LoaderCircle, MessageSquareText } from "lucide-solid";
 import {

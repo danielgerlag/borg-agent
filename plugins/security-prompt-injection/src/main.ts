@@ -24,7 +24,7 @@ export default definePlugin({
     kinds: ["promptScanner"],
   },
   activate(context) {
-    return context.scanners.register({
+    return context.capability("borg.scanners", "^1").register({
       id: PROMPT_INJECTION_SCANNER_ID,
       stages: PROMPT_INJECTION_STAGES,
       scan: async (scanContext) => scanPromptInjection(scanContext),

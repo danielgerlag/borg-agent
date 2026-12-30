@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   braveConnect,
   braveDisconnect,
@@ -53,7 +54,7 @@ export function createBraveHarness(options?: {
     on: () => ({ dispose: () => undefined }),
   } as unknown as PluginBus;
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.search.brave",
     signal: new AbortController().signal,
     bus,
@@ -106,7 +107,7 @@ export function createBraveHarness(options?: {
         throw new Error("Sandbox runs are unused");
       },
     },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

@@ -14,7 +14,8 @@ import {
   type Bot,
   type BotLog,
 } from "./contract";
-import { defineUiPlugin, type Disposable } from "@borg-agent/plugin-sdk";
+import { type Disposable } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { Button, EmptyState, Panel, Select, TextField } from "@borg/ui-kit";
 import { Activity, Play, Plus, Square, Trash2 } from "lucide-solid";
 import {

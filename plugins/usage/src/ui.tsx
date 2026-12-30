@@ -1,5 +1,6 @@
 import type { CostSummary } from "@borg-agent/contracts";
-import { defineUiPlugin, type Disposable } from "@borg-agent/plugin-sdk";
+import { type Disposable } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { Panel } from "@borg/ui-kit";
 import { CircleDollarSign } from "lucide-solid";
 import { createSignal, onCleanup, onMount, type Component } from "solid-js";

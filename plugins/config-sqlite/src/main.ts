@@ -127,9 +127,9 @@ export default definePlugin({
   },
   activate(context) {
     const provider = new SqliteConfigStore(
-      path.join(context.dataDir, "borg.sqlite3"),
+      path.join(context.capability("borg.dataDir", "^1"), "borg.sqlite3"),
     );
-    context.persistence.registerConfigStore(provider);
+    context.capability("borg.persistence", "^1").registerConfigStore(provider);
     return {
       dispose: () => provider.close(),
     };

@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { type CommandDefinition } from "@borg-agent/contracts";
 import { mockChannelInject, mockChannelSend } from "../src/contract";
 import type {
@@ -57,7 +58,7 @@ function createChannelFixture() {
     emit: async () => undefined,
     on: () => ({ dispose: () => undefined }),
   } as unknown as PluginBus;
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.channel.mock",
     signal: new AbortController().signal,
     bus,
@@ -84,7 +85,7 @@ function createChannelFixture() {
         };
       },
     },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
   return {
     context,
     adapter: () => {

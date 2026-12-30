@@ -1,4 +1,4 @@
-import { defineUiPlugin } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { createSignal, type Component } from "solid-js";
 import { createPersonaWizardStep } from "./persona-setup";
 import { createPersonasSettings } from "./personas-settings";

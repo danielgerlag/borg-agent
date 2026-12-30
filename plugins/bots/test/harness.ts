@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   personaSchema,
   type BusEnvelope,
@@ -249,7 +250,7 @@ export async function createBotHarness(
       ) => void | Promise<void>,
     ) => commandBus.on("borg.bots", event, handler),
   };
-  const context: PluginContext = {
+  const context: PluginContext = createFakePluginContext({
     pluginId: "borg.bots",
     signal: new AbortController().signal,
     bus,
@@ -439,7 +440,7 @@ export async function createBotHarness(
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  };
+  });
 
   const invoke = async <TCommand extends CommandDefinition>(
     command: TCommand,

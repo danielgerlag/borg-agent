@@ -265,7 +265,7 @@ export default definePlugin({
       if (!record.security.pendingClose) {
         return;
       }
-      const execution = await context.executions.bind({
+      const execution = await context.capability("borg.executions", "^1").bind({
         mode: "resume",
         executionId: record.security.pendingClose.executionId,
       });
@@ -425,7 +425,7 @@ export default definePlugin({
         runSubscriptions.delete(runId);
         return;
       }
-      const turnExecution = await context.executions.bind({
+      const turnExecution = await context.capability("borg.executions", "^1").bind({
         mode: "resume",
         executionId: active.executionId,
       });
@@ -507,7 +507,7 @@ export default definePlugin({
           : chatDocumentSchema.parse(stored.value);
       const legacyExecution = current.success
         ? undefined
-        : await context.executions.bind({
+        : await context.capability("borg.executions", "^1").bind({
             mode: "root",
             subject: {
               kind: "chat-session",
@@ -525,7 +525,7 @@ export default definePlugin({
             headExecutionId: legacyExecution?.id,
           });
       if (security.pendingClose) {
-        const pendingExecution = await context.executions.bind({
+        const pendingExecution = await context.capability("borg.executions", "^1").bind({
           mode: "resume",
           executionId: security.pendingClose.executionId,
         });
@@ -534,7 +534,7 @@ export default definePlugin({
           reason: security.pendingClose.reason,
         });
       }
-      context.workspace.allocate(document.session.id);
+      context.capability("borg.workspace", "^1").allocate(document.session.id);
       const interrupted =
         security.active !== undefined ||
         document.session.activeRunId ||
@@ -576,7 +576,7 @@ export default definePlugin({
       if (!current.success || interrupted || security.pendingClose) {
         await persist(recovered, recoveredSecurity);
       }
-      const head = await context.executions.bind({
+      const head = await context.capability("borg.executions", "^1").bind({
         mode: "resume",
         executionId: recoveredSecurity.headExecutionId,
       });
@@ -603,7 +603,7 @@ export default definePlugin({
         throw new Error(`Chat session ${sessionId} is unavailable`);
       }
       const turnId = randomUUID();
-      const turn = await context.executions.bind({
+      const turn = await context.capability("borg.executions", "^1").bind({
         mode: "continuation",
         subject: {
           kind: "chat-turn",
@@ -691,7 +691,7 @@ export default definePlugin({
       }
       try {
         // Write after start so this turn's assemble cannot recall the same user text.
-        await context.memory.write({
+        await context.capability("borg.memory", "^1").write({
           text,
           personaId: current.document.session.personaId,
           sessionId,
@@ -780,8 +780,8 @@ export default definePlugin({
       readonly initialMessage?: string | undefined;
     }): Promise<string> => {
       const persona = input.personaId
-        ? context.personas.get(input.personaId)
-        : context.personas.getDefault();
+        ? context.capability("borg.personas", "^1").get(input.personaId)
+        : context.capability("borg.personas", "^1").getDefault();
       if (!persona || persona.archived) {
         throw new Error(`Persona ${input.personaId} is unavailable`);
       }
@@ -815,7 +815,7 @@ export default definePlugin({
         entries: initialEntry ? [initialEntry] : [],
       });
       const execution = parentRecord
-        ? await context.executions.bind({
+        ? await context.capability("borg.executions", "^1").bind({
             mode: "continuation",
             subject: {
               kind: "chat-session",
@@ -823,7 +823,7 @@ export default definePlugin({
             },
             previousExecutionId: parentRecord.security.headExecutionId,
           })
-        : await context.executions.bind({
+        : await context.capability("borg.executions", "^1").bind({
             mode: "root",
             subject: {
               kind: "chat-session",
@@ -838,12 +838,12 @@ export default definePlugin({
       const security = chatSecurityStateSchema.parse({
         headExecutionId: execution.id,
       });
-      context.workspace.allocate(session.id);
+      context.capability("borg.workspace", "^1").allocate(session.id);
       try {
         await persist(document, security);
         records.set(session.id, { document, security });
       } catch (error) {
-        await context.workspace.release(session.id).catch(() => undefined);
+        await context.capability("borg.workspace", "^1").release(session.id).catch(() => undefined);
         await execution.close({
           outcome: "deleted",
           reason: `Chat session ${sessionId} could not be persisted`,
@@ -1005,7 +1005,7 @@ export default definePlugin({
             : []),
         ]);
         for (const executionId of executionIds) {
-          const execution = await context.executions.bind({
+          const execution = await context.capability("borg.executions", "^1").bind({
             mode: "resume",
             executionId,
           });
@@ -1019,7 +1019,7 @@ export default definePlugin({
         for (const child of detachedChildren) {
           await publishSession(child.document);
         }
-        await context.workspace.release(sessionId).catch((error: unknown) => {
+        await context.capability("borg.workspace", "^1").release(sessionId).catch((error: unknown) => {
           context.logger.warn(
             `Failed to remove workspace for deleted session ${sessionId}`,
             { error: String(error) },
@@ -1031,17 +1031,17 @@ export default definePlugin({
     });
 
     context.bus.handle(chatListWorkspace, async ({ sessionId }) => ({
-      files: [...(await context.workspace.listFiles(sessionId))],
+      files: [...(await context.capability("borg.workspace", "^1").listFiles(sessionId))],
     }));
 
     context.bus.handle(chatPreviewWorkspaceFile, ({ sessionId, path }) =>
-      context.workspace.readFile(sessionId, path),
+      context.capability("borg.workspace", "^1").readFile(sessionId, path),
     );
 
     context.bus.handle(
       chatImportWorkspaceFiles,
       async ({ sessionId, nativePaths, destDir }) => {
-        const result = await context.workspace.importNativePaths(
+        const result = await context.capability("borg.workspace", "^1").importNativePaths(
           sessionId,
           nativePaths,
           destDir,
@@ -1077,7 +1077,7 @@ export default definePlugin({
               const child = records.get(childSessionId);
               records.delete(childSessionId);
               if (child) {
-                const execution = await context.executions.bind({
+                const execution = await context.capability("borg.executions", "^1").bind({
                   mode: "resume",
                   executionId: child.security.headExecutionId,
                 });
@@ -1088,7 +1088,7 @@ export default definePlugin({
                   });
                 }
               }
-              await context.workspace
+              await context.capability("borg.workspace", "^1")
                 .release(childSessionId)
                 .catch(() => undefined);
               await context.bus.emit(chatSessionDeleted, {
@@ -1138,8 +1138,8 @@ export default definePlugin({
     });
 
     const skillRegistry = createSkillRegistry({
-      http: context.http,
-      skills: context.skills,
+      http: context.capability("borg.http", "^1"),
+      skills: context.capability("borg.skills", "^1"),
       store: context.store,
     });
     context.bus.handle(chatSkillsListSources, () => skillRegistry.listSources());

@@ -6,6 +6,9 @@ import {
   type ParentExecutionGrant,
 } from "@borg-agent/contracts";
 import {
+  CapabilityError,
+  checkCapabilityVersion,
+  type PluginCapabilities,
   pluginManifestSchema,
   type BorgPluginManifest,
   type Disposable,
@@ -61,6 +64,31 @@ export type PluginStatus =
   | "deactivating"
   | "disabled"
   | "failed";
+
+const capabilityPermissions: Record<keyof PluginCapabilities, readonly string[]> = {
+  persistence: [],
+  executions: ["executions.manage"],
+  cost: ["cost.read"],
+  personas: ["personas.read", "personas.write"],
+  skills: ["personas.read", "personas.write"],
+  workspace: ["workspace.manage"],
+  memory: ["memory.read", "memory.write", "memory.provide"],
+  sandbox: ["sandbox.run"],
+  scanners: ["scanners.register"],
+  graphs: ["graphs.contribute", "graphs.readContributions"],
+  scheduler: ["scheduler.manage"],
+  runtime: ["runtime.background"],
+  process: ["subprocess:mcp"],
+  http: ["network:dynamic"],
+  channels: ["channels.register", "channels.send"],
+  webSockets: ["network:websocket"],
+  tls: ["network:tls"],
+  oauth: ["oauth.connect"],
+  a2a: ["a2a.read"],
+  window: ["window.show"],
+  dataDir: ["fs:pluginData"],
+  notify: ["notifications:send"],
+};
 
 export interface PluginSource {
   readonly manifest: unknown;
@@ -635,7 +663,7 @@ export class PluginManager {
         await config.get(manifest.id);
       }
 
-      context = {
+      const services: Omit<PluginContext, "capability"> & PluginCapabilities = {
         pluginId: manifest.id,
         signal: controller.signal,
         host: {
@@ -1070,13 +1098,12 @@ export class PluginManager {
             assertPermission("interactions.request:human_input");
             const operation = this.#operationContext.getStore();
             if (
-              manifest.id !== "borg.feedback" ||
               operation?.pluginId !== manifest.id ||
-              operation.commandId !== "borg.feedback.ask" ||
+              !commandIds.has(operation.commandId) ||
               !operation.active
             ) {
               throw new Error(
-                `Plugin ${manifest.id} may request human input only while handling borg.feedback.ask`,
+                `Plugin ${manifest.id} may request human input only while handling its own active command`,
               );
             }
             const wait = requireInteractions().requestHumanInput(
@@ -1715,6 +1742,39 @@ export class PluginManager {
             assertOrdinaryContext();
             return stage(() => this.bus.on(manifest.id, event, handler));
           },
+        },
+      };
+
+      context = {
+        pluginId: services.pluginId,
+        signal: services.signal,
+        bus: services.bus,
+        config: services.config,
+        store: services.store,
+        secrets: services.secrets,
+        tools: services.tools,
+        models: services.models,
+        loops: services.loops,
+        interactions: services.interactions,
+        prompts: services.prompts,
+        logger: services.logger,
+        host: services.host,
+        capability: <K extends keyof PluginCapabilities>(id: `borg.${K}`, range: string) => {
+          assertContextActive();
+          const key = id.slice(5) as K;
+          if (!id.startsWith("borg.") || !Object.hasOwn(capabilityPermissions, key)) {
+            throw new CapabilityError(id, "unavailable", "unknown service");
+          }
+          const required = capabilityPermissions[key];
+          if (key === "persistence") {
+            if (!contributionKinds.has("configStore") && !contributionKinds.has("secretStore")) {
+              throw new CapabilityError(id, "permission", "requires a storage contribution");
+            }
+          } else if (!required.some((permission) => permissions.has(permission))) {
+            throw new CapabilityError(id, "permission", `requires ${required.join(" or ")}`);
+          }
+          checkCapabilityVersion(id, range);
+          return services[key];
         },
       };
 

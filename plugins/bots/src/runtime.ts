@@ -119,7 +119,7 @@ export class BotRuntime {
         : legacyPersistedBotSchema.parse(entry.value).bot;
       const legacyExecution = current.success
         ? undefined
-        : await this.context.executions.bind({
+        : await this.context.capability("borg.executions", "^1").bind({
             mode: "root",
             subject: { kind: "bot", id: bot.id },
             classification: "restricted",
@@ -149,7 +149,7 @@ export class BotRuntime {
         bot,
         security: recoveredSecurity,
       });
-      this.context.workspace.allocate(bot.id);
+      this.context.capability("borg.workspace", "^1").allocate(bot.id);
       if (!current.success || security.pendingClose) {
         await this.#persist(bot.id);
       }
@@ -173,7 +173,7 @@ export class BotRuntime {
         }
       }
       if (!LIVE_STATUSES.has(bot.status) && !security.active) {
-        const head = await this.context.executions.bind({
+        const head = await this.context.capability("borg.executions", "^1").bind({
           mode: "resume",
           executionId: security.headExecutionId,
         });
@@ -207,7 +207,7 @@ export class BotRuntime {
         security: interruptedSecurity,
       });
       await this.#persist(botId);
-      const interruptedExecution = await this.context.executions.bind({
+      const interruptedExecution = await this.context.capability("borg.executions", "^1").bind({
         mode: "resume",
         executionId: interruptedSecurity.headExecutionId,
       });
@@ -252,8 +252,8 @@ export class BotRuntime {
     readonly parentExecutionGrant?: ParentExecutionGrant | undefined;
   }): Promise<Bot> {
     const persona = input.personaId
-      ? this.context.personas.get(input.personaId)
-      : this.context.personas.getDefault();
+      ? this.context.capability("borg.personas", "^1").get(input.personaId)
+      : this.context.capability("borg.personas", "^1").getDefault();
     if (!persona || persona.archived) {
       throw new Error(`Persona ${input.personaId} is unavailable`);
     }
@@ -269,12 +269,12 @@ export class BotRuntime {
       updatedAt: now,
     });
     const execution = input.parentExecutionGrant
-      ? await this.context.executions.bind({
+      ? await this.context.capability("borg.executions", "^1").bind({
           mode: "child",
           subject: { kind: "bot", id: bot.id },
           parent: input.parentExecutionGrant,
         })
-      : await this.context.executions.bind({
+      : await this.context.capability("borg.executions", "^1").bind({
           mode: "root",
           subject: { kind: "bot", id: bot.id },
           classification: "internal",
@@ -286,7 +286,7 @@ export class BotRuntime {
     const security = botSecurityStateSchema.parse({
       headExecutionId: execution.id,
     });
-    this.context.workspace.allocate(bot.id);
+    this.context.capability("borg.workspace", "^1").allocate(bot.id);
     this.#records.set(bot.id, { bot, security });
     this.#logs.set(bot.id, []);
     await this.#persist(bot.id).then(
@@ -322,9 +322,9 @@ export class BotRuntime {
           return cloneBot(current.bot);
         }
       }
-      this.context.workspace.allocate(botId);
+      this.context.capability("borg.workspace", "^1").allocate(botId);
       const attemptId = crypto.randomUUID();
-      const attempt = await this.context.executions.bind({
+      const attempt = await this.context.capability("borg.executions", "^1").bind({
         mode: "continuation",
         subject: {
           kind: "bot-attempt",
@@ -476,7 +476,7 @@ export class BotRuntime {
         completedAt: new Date().toISOString(),
       }, stoppedSecurity);
       if (active) {
-        const execution = await this.context.executions.bind({
+        const execution = await this.context.capability("borg.executions", "^1").bind({
           mode: "resume",
           executionId: active.executionId,
         });
@@ -522,7 +522,7 @@ export class BotRuntime {
           : []),
       ]);
       for (const executionId of executionIds) {
-        const execution = await this.context.executions.bind({
+        const execution = await this.context.capability("borg.executions", "^1").bind({
           mode: "resume",
           executionId,
         });
@@ -533,7 +533,7 @@ export class BotRuntime {
           });
         }
       }
-      await this.context.workspace.release(botId);
+      await this.context.capability("borg.workspace", "^1").release(botId);
       return true;
     });
   }
@@ -742,7 +742,7 @@ export class BotRuntime {
     outcome: "completed" | "failed" | "cancelled" | "interrupted",
     reason: string,
   ): Promise<void> {
-    const execution = await this.context.executions.bind({
+    const execution = await this.context.capability("borg.executions", "^1").bind({
       mode: "resume",
       executionId,
     });

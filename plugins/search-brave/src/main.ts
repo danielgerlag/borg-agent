@@ -153,8 +153,8 @@ export default definePlugin({
     const client = new BraveClient({
       fetchImpl: (input, init) =>
         init === undefined
-          ? context.http.fetch(input)
-          : context.http.fetch(input, init),
+          ? context.capability("borg.http", "^1").fetch(input)
+          : context.capability("borg.http", "^1").fetch(input, init),
       getApiKey: () => context.secrets.get(BRAVE_SECRET_KEY),
     });
     const controller = new BraveController(context, client);

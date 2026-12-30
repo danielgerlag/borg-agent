@@ -135,7 +135,7 @@ function memoryConfigSource(): PluginSource {
     permissions: [],
     contributes: { kinds: ["configStore"] },
     activate(context) {
-      context.persistence.registerConfigStore(new MemoryConfigStore());
+      context.capability("borg.persistence", "^1").registerConfigStore(new MemoryConfigStore());
     },
   });
 }
@@ -148,7 +148,7 @@ function memorySecretSource(): PluginSource {
     permissions: [],
     contributes: { kinds: ["secretStore"] },
     activate(context) {
-      context.persistence.registerSecretStore(new MemorySecretStore());
+      context.capability("borg.persistence", "^1").registerSecretStore(new MemorySecretStore());
     },
   });
 }
@@ -178,7 +178,7 @@ describe("createKernel", () => {
         permissions: [],
         contributes: { kinds: ["configStore"] },
         activate(context) {
-          context.persistence.registerConfigStore(new MemoryConfigStore());
+          context.capability("borg.persistence", "^1").registerConfigStore(new MemoryConfigStore());
         },
       }),
       sourceFor({
@@ -188,11 +188,10 @@ describe("createKernel", () => {
         permissions: [],
         contributes: { kinds: ["secretStore"] },
         activate(context) {
-          context.persistence.registerSecretStore(new MemorySecretStore());
+          context.capability("borg.persistence", "^1").registerSecretStore(new MemorySecretStore());
         },
       }),
-      // A scripted stand-in registered under the mock-llm id, so the kernel's
-      // default fallback preference (borg.mock-llm:mock:scripted) selects it.
+      // Without a distribution preference the first provider is selected.
       sourceFor({
         id: "borg.mock-llm",
         version: "0.1.0",

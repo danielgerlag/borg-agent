@@ -61,7 +61,7 @@ class MemoryConfigStore implements ConfigStoreProvider {
 function createService(provider = new MemoryConfigStore()): PersonaService {
   const registry = new PersistenceRegistry();
   registry.registerConfigStore("test.config", provider);
-  return new PersonaService(new StoreFacade(registry));
+  return new PersonaService(new StoreFacade(registry), ["borg.mock-llm:mock:scripted"]);
 }
 
 describe("PersonaService", () => {

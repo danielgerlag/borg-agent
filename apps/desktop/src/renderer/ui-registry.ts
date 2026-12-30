@@ -1,15 +1,5 @@
-import type {
-  Disposable,
-  EmbeddedContentRendererContribution,
-  EmbeddedContentRendererProps,
-  FlightDeckWidgetContribution,
-  InteractionRendererContribution,
-  InteractionRendererProps,
-  PluginUiHost,
-  SettingsPageContribution,
-  WizardStepContribution,
-  WorkspaceViewContribution,
-} from "@borg-agent/plugin-sdk";
+import type { Disposable } from "@borg-agent/plugin-sdk";
+import type { EmbeddedContentRendererContribution, EmbeddedContentRendererProps, FlightDeckWidgetContribution, InteractionRendererContribution, InteractionRendererProps, PluginUiHost, SettingsPageContribution, WizardStepContribution, WorkspaceViewContribution } from "@borg-agent/plugin-sdk/desktop";
 import type { Component } from "solid-js";
 
 export class UiContributionRegistry implements PluginUiHost<Component> {

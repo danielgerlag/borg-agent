@@ -221,9 +221,9 @@ export default definePlugin({
     kinds: ["secretStore", "settingsPage", "wizardStep"],
   },
   async activate(context) {
-    const provider = new OsSecretStore(path.join(context.dataDir, "secrets.json"));
+    const provider = new OsSecretStore(path.join(context.capability("borg.dataDir", "^1"), "secrets.json"));
     await provider.initialize();
-    context.persistence.registerSecretStore(provider);
+    context.capability("borg.persistence", "^1").registerSecretStore(provider);
     context.logger.info("Operating-system protected secret storage is active");
     return {
       dispose: () => provider.close(),

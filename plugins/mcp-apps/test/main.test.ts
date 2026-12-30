@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { embeddedContentRegistered } from "@borg/plugin-chat/contract";
 import {
   mcpAppDiscovered,
@@ -127,7 +128,7 @@ function createContext(
       return { dispose: () => values.delete(subscriber) };
     },
   } as unknown as PluginBus;
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.mcp-apps",
     signal: new AbortController().signal,
     bus,
@@ -149,7 +150,7 @@ function createContext(
       registerExecutionScope,
       invoke: invokeTool,
     },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
   return {
     bus,
     context,

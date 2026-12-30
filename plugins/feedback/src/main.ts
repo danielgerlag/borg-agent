@@ -56,7 +56,7 @@ export default definePlugin({
         request,
       });
       if (config.notifyOnRequest) {
-        context.notify({
+        context.capability("borg.notify", "^1")({
           title: "Input requested",
           body: "A Borg run is waiting for your response.",
           level: "info",
@@ -64,7 +64,7 @@ export default definePlugin({
         });
       }
       if (config.focusOnRequest) {
-        context.window.show();
+        context.capability("borg.window", "^1").show();
       }
       try {
         const answer = await wait.response;

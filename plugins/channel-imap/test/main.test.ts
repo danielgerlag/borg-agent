@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { readFile } from "node:fs/promises";
 import { type CommandDefinition } from "@borg-agent/contracts";
 import { imapChannelInject } from "../src/contract";
@@ -94,7 +95,7 @@ function createImapFixture(options?: {
     emit: async () => undefined,
     on: () => ({ dispose: () => undefined }),
   } as unknown as PluginBus;
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.channel.imap",
     signal: new AbortController().signal,
     bus,
@@ -145,9 +146,9 @@ function createImapFixture(options?: {
       },
     },
     logger: options?.logger ?? silentLogger,
-    ...(options?.tls ? { tls: options.tls } : {}),
-    ...(options?.runtime ? { runtime: options.runtime } : {}),
-  } as unknown as PluginContext;
+    tls: options?.tls ?? { connect: async () => { throw new Error("Unexpected TLS connection"); } },
+    runtime: options?.runtime ?? { spawn: () => ({ dispose() {} }) },
+  } as unknown as PluginContext);
   return {
     context,
     adapter: () => adapters.at(-1),

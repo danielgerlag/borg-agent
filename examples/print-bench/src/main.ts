@@ -58,15 +58,15 @@ export default definePlugin({
     const jobs = createJobWriter(context.store);
     const tools = createBenchTools(context, jobs).map((tool) => context.tools.register(tool));
     for (const id of retiredSeats) {
-      const retired = context.personas.get(id);
+      const retired = context.capability("borg.personas", "^1").get(id);
       if (retired && !retired.archived) {
-        await context.personas.archive(id);
+        await context.capability("borg.personas", "^1").archive(id);
       }
     }
     for (const persona of benchPersonas) {
-      const existing = context.personas.get(persona.id);
+      const existing = context.capability("borg.personas", "^1").get(persona.id);
       if (!existing) {
-        await context.personas.create({
+        await context.capability("borg.personas", "^1").create({
           id: persona.id,
           name: persona.name,
           instructions: persona.instructions,
@@ -77,7 +77,7 @@ export default definePlugin({
         existing.instructions !== persona.instructions ||
         !sameTools(existing.allowedTools, persona.allowedTools)
       ) {
-        await context.personas.update(persona.id, {
+        await context.capability("borg.personas", "^1").update(persona.id, {
           instructions: persona.instructions,
           allowedTools: [...persona.allowedTools],
         });
@@ -85,10 +85,10 @@ export default definePlugin({
     }
     await adoptAssistantModel(context);
     if (
-      context.personas.getDefault().id === designerPersonaId &&
-      context.personas.get("system/general")
+      context.capability("borg.personas", "^1").getDefault().id === designerPersonaId &&
+      context.capability("borg.personas", "^1").get("system/general")
     ) {
-      await context.personas.setDefault("system/general");
+      await context.capability("borg.personas", "^1").setDefault("system/general");
     }
     const snapshotCommand = context.bus.handle(printBenchSnapshot, async () =>
       project(context, jobs),
@@ -97,7 +97,7 @@ export default definePlugin({
       signal.throwIfAborted();
       const action = actInputSchema.parse(input);
       if (action.tool === preferModelToolId) {
-        await context.personas.update(designerPersonaId, {
+        await context.capability("borg.personas", "^1").update(designerPersonaId, {
           preferredModels: [action.preferenceId],
         });
         return {
@@ -184,7 +184,7 @@ async function scopedInvoke(
 
 async function project(context: PluginContext, jobs: JobWriter) {
   const job = await jobs.read();
-  const persona = context.personas.get(job.personaId);
+  const persona = context.capability("borg.personas", "^1").get(job.personaId);
   if (!persona) {
     throw new Error(`Persona ${job.personaId} is unavailable`);
   }

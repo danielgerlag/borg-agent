@@ -4,11 +4,8 @@ import type {
   CommandOutput,
   EventPayload,
 } from "@borg-agent/contracts";
-import type {
-  Disposable,
-  PluginUiContext,
-  PluginUiHost,
-} from "@borg-agent/plugin-sdk";
+import type { Disposable } from "@borg-agent/plugin-sdk";
+import type { PluginUiContext, PluginUiHost } from "@borg-agent/plugin-sdk/desktop";
 import type { Component } from "solid-js";
 import { bundledUiPlugins } from "./bundled-ui-plugins";
 import { UiContributionRegistry } from "./ui-registry";

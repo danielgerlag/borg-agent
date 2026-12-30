@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   openaiConnect,
   openaiDisconnect,
@@ -53,7 +54,7 @@ export function createOpenAIHarness(options?: {
     globalThis.fetch = options.fetchImpl;
   }
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.openai",
     signal: new AbortController().signal,
     bus,
@@ -115,7 +116,7 @@ export function createOpenAIHarness(options?: {
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   coinbaseDisconnect,
   coinbaseGetStatus,
@@ -108,7 +109,7 @@ export function createCoinbaseHarness(options: CoinbaseHarnessOptions = {}) {
     on: () => ({ dispose: () => undefined }),
   } as unknown as PluginBus;
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.coinbase",
     signal: new AbortController().signal,
     bus,
@@ -168,7 +169,7 @@ export function createCoinbaseHarness(options: CoinbaseHarnessOptions = {}) {
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

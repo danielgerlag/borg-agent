@@ -32,8 +32,8 @@ describe("MCP secret isolation", () => {
       persona,
       secrets: { mcpToken: "super-secret-token" },
     });
-    const originalSpawn = harness.context.process.spawn;
-    harness.context.process.spawn = async (command, args, options) => {
+    const originalSpawn = harness.context.capability("borg.process", "^1").spawn;
+    harness.context.capability("borg.process", "^1").spawn = async (command, args, options) => {
       captured.push(options?.env);
       return originalSpawn(command, args, options);
     };

@@ -4,7 +4,7 @@ import {
   type Persona,
 } from "@borg-agent/contracts";
 import { a2aGetStatus } from "./contract";
-import { defineUiPlugin } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { Button, Checkbox, Panel, Select, TextField } from "@borg/ui-kit";
 import { Radio } from "lucide-solid";
 import { createSignal, onMount, type Component } from "solid-js";

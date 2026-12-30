@@ -358,8 +358,8 @@ function usableModel(preference: string): boolean {
 }
 
 function assistantModels(context: PluginContext): string[] {
-  const general = context.personas.get("system/general");
-  const rest = context.personas
+  const general = context.capability("borg.personas", "^1").get("system/general");
+  const rest = context.capability("borg.personas", "^1")
     .list()
     .filter(
       (persona) =>
@@ -382,7 +382,7 @@ function assistantModels(context: PluginContext): string[] {
 }
 
 export async function adoptAssistantModel(context: PluginContext): Promise<string | undefined> {
-  const current = context.personas.get(designerPersonaId)?.preferredModels.filter(usableModel) ?? [];
+  const current = context.capability("borg.personas", "^1").get(designerPersonaId)?.preferredModels.filter(usableModel) ?? [];
   if (current.length > 0) {
     return current[0];
   }
@@ -391,12 +391,12 @@ export async function adoptAssistantModel(context: PluginContext): Promise<strin
   if (first === undefined) {
     return undefined;
   }
-  await context.personas.update(designerPersonaId, { preferredModels: adopted });
+  await context.capability("borg.personas", "^1").update(designerPersonaId, { preferredModels: adopted });
   return first;
 }
 
 export function chosenModel(context: PluginContext): string | null {
-  const preference = context.personas.get(designerPersonaId)?.preferredModels.find(usableModel);
+  const preference = context.capability("borg.personas", "^1").get(designerPersonaId)?.preferredModels.find(usableModel);
   return preference ?? null;
 }
 

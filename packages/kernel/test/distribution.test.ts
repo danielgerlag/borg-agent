@@ -50,7 +50,7 @@ function configSource(id = "example.config", store = new MemoryConfigStore()) {
     permissions: [],
     contributes: { kinds: ["configStore"] },
     activate(context) {
-      context.persistence.registerConfigStore(store);
+      context.capability("borg.persistence", "^1").registerConfigStore(store);
     },
   });
 }
@@ -63,7 +63,7 @@ function secretSource() {
     permissions: [],
     contributes: { kinds: ["secretStore"] },
     activate(context) {
-      context.persistence.registerSecretStore(new MemorySecretStore());
+      context.capability("borg.persistence", "^1").registerSecretStore(new MemorySecretStore());
     },
   });
 }
@@ -426,6 +426,7 @@ describe("createKernel distribution", () => {
     });
     await kernel.start();
 
+    expect(kernel.personas.getDefault().preferredModels).toEqual(minimalDistribution.defaults.models);
     expect(extraActivate).not.toHaveBeenCalled();
     expect(optionalActivate).not.toHaveBeenCalled();
     expect(kernel.plugins.getActivePluginIds()).toEqual([
@@ -451,7 +452,7 @@ describe("createKernel distribution", () => {
     // for a completion that names no provider or model.
     const context = decoyContext;
     expect(context).toBeDefined();
-    const execution = await context!.executions.bind({
+    const execution = await context!.capability("borg.executions", "^1").bind({
       mode: "root",
       subject: { kind: "distribution-test", id: "fallback" },
       classification: "internal",
@@ -506,7 +507,7 @@ describe("createKernel distribution", () => {
     await kernel.start();
 
     const bind = (kind: string) =>
-      probeContext!.executions.bind({
+      probeContext!.capability("borg.executions", "^1").bind({
         mode: "root",
         subject: { kind, id: "one" },
         classification: "internal",

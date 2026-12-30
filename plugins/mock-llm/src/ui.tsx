@@ -1,5 +1,6 @@
 import type { LoopRunSnapshot } from "@borg-agent/contracts";
-import { defineUiPlugin, type Disposable } from "@borg-agent/plugin-sdk";
+import { type Disposable } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { Panel } from "@borg/ui-kit";
 import { Bot, CircleDollarSign, MessageCircleQuestion, Play } from "lucide-solid";
 import {

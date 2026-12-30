@@ -153,8 +153,8 @@ export default definePlugin({
     const client = new TavilyClient({
       fetchImpl: (input, init) =>
         init === undefined
-          ? context.http.fetch(input)
-          : context.http.fetch(input, init),
+          ? context.capability("borg.http", "^1").fetch(input)
+          : context.capability("borg.http", "^1").fetch(input, init),
       getApiKey: () => context.secrets.get(TAVILY_SECRET_KEY),
     });
     const controller = new TavilyController(context, client);

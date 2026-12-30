@@ -269,7 +269,7 @@ export class CoinbaseController {
 
   #createClient(account: CoinbaseConnectorAccount): CoinbaseClient {
     return new CoinbaseClient({
-      http: this.#context.http,
+      http: this.#context.capability("borg.http", "^1"),
       sandbox: account.sandbox,
       keyName: account.keyName,
       readPrivateKey: () =>

@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   ollamaConnect,
   ollamaDisconnect,
@@ -58,7 +59,7 @@ export function createOllamaHarness(options?: {
     globalThis.fetch = options.fetchImpl;
   }
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.ollama",
     signal: new AbortController().signal,
     bus,
@@ -135,7 +136,7 @@ export function createOllamaHarness(options?: {
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

@@ -59,7 +59,7 @@ interface BorgPluginManifest {
 | `ctx.config` | this plugin id |
 | `ctx.store` | this plugin id |
 | `ctx.secrets` | this plugin id |
-| `ctx.dataDir` | this plugin id, and only if `fs:pluginData` is declared (otherwise `""`) |
+| `ctx.capability("borg.dataDir", "^1")` | this plugin id, and only if `fs:pluginData` is declared |
 | workspaces | this plugin id plus the session id you pass |
 | prompt slot ids | must start with `{pluginId}.` |
 | OAuth sessions | this plugin id |
@@ -67,6 +67,11 @@ interface BorgPluginManifest {
 A plugin cannot read another plugin's config, store, or secrets through the SDK.
 
 ## Main context (`PluginContext`)
+
+The core includes identity, cancellation, logging, host metadata, the bus, config, store, secrets, tools, models, loops, prompts and interactions. Request additional services by ID and version during activation. For example, a plugin with `channels.send` can use `const channels = ctx.capability("borg.channels", "^1")`. Each capability currently provides version `1.0.0`. The host checks the requested range and manifest before returning the service. Each method still checks its own permissions and contribution kinds. `CapabilityError.code` distinguishes `permission`, `version` and `unavailable`. A failed required lookup aborts activation.
+
+Import `defineUiPlugin`, `PluginUiContext` and UI contribution types from `@borg-agent/plugin-sdk/desktop`. The renderer has a separate context.
+
 
 Always present, no extra permission:
 
@@ -80,7 +85,11 @@ Always present, no extra permission:
 | `config` | `get` `update` `watch`. Schema from `definePlugin.configSchema` |
 | `store` | `get` `set` `delete` `list` `transaction`. JSON only |
 | `bus` | See [Command and event bus](#command-and-event-bus) |
-| `a2a.snapshot()` | `{ enabled, listening, port, personaId? }`. No permission check |
+
+
+### `ctx.capability("borg.a2a", "^1")`
+
+`snapshot()` requires `a2a.read`.
 
 ### `ctx.secrets`
 
@@ -89,7 +98,7 @@ Always present, no extra permission:
 | `get` `has` | `secrets:read` |
 | `set` `delete` | `secrets:write` |
 
-### `ctx.persistence`
+### `ctx.capability("borg.persistence", "^1")`
 
 | Method | Kind |
 | --- | --- |
@@ -98,7 +107,7 @@ Always present, no extra permission:
 
 Bootstrap config-store plugins may register a store. They cannot use ordinary host services.
 
-### `ctx.executions`
+### `ctx.capability("borg.executions", "^1")`
 
 Permission `executions.manage`.
 
@@ -144,11 +153,11 @@ All methods require `loops.start`: `start` `get` `list` `pause` `resume` `cancel
 
 Only usable while this plugin's command handler is the active operation. The kernel creates safety interactions (`tool_approval`, classification) itself.
 
-### `ctx.cost`
+### `ctx.capability("borg.cost", "^1")`
 
 Permission `cost.read`: `summary` `subscribe`.
 
-### `ctx.personas`
+### `ctx.capability("borg.personas", "^1")`
 
 | Method | Permission |
 | --- | --- |
@@ -157,7 +166,7 @@ Permission `cost.read`: `summary` `subscribe`.
 
 Personas are kernel-owned. Plugins do not persist persona records in their own store.
 
-### `ctx.skills`
+### `ctx.capability("borg.skills", "^1")`
 
 Same permissions as personas (`personas.read` / `personas.write`).
 
@@ -168,7 +177,7 @@ Same permissions as personas (`personas.read` / `personas.write`).
 
 There is no `skills.*` permission. Catalog identity stays in the kernel (`system.skills`).
 
-### `ctx.workspace`
+### `ctx.capability("borg.workspace", "^1")`
 
 Permission `workspace.manage`: `allocate` `get` `listFiles` `readFile` `importNativePaths` `release`.
 
@@ -180,7 +189,7 @@ Session ids are namespaced to the calling plugin. Reusing another plugin's sessi
 | --- | --- | --- |
 | `registerSlot` | `prompts.register` | `promptSlot` |
 
-### `ctx.memory`
+### `ctx.capability("borg.memory", "^1")`
 
 | Method | Permission | Kind |
 | --- | --- | --- |
@@ -190,11 +199,11 @@ Session ids are namespaced to the calling plugin. Reusing another plugin's sessi
 
 The kernel selects one memory provider.
 
-### `ctx.sandbox`
+### `ctx.capability("borg.sandbox", "^1")`
 
 Permission `sandbox.run`. `run({ kind: "os" \| "uv" \| "node", root, ... })`.
 
-### `ctx.scanners`
+### `ctx.capability("borg.scanners", "^1")`
 
 | Method | Permission | Kind |
 | --- | --- | --- |
@@ -202,7 +211,7 @@ Permission `sandbox.run`. `run({ kind: "os" \| "uv" \| "node", root, ... })`.
 
 Findings are advisory. The kernel combines them with classification and permission policy.
 
-### `ctx.graphs`
+### `ctx.capability("borg.graphs", "^1")`
 
 | Method | Permission | Kind |
 | --- | --- | --- |
@@ -212,27 +221,27 @@ Findings are advisory. The kernel combines them with classification and permissi
 
 `borg.graphs` is the graph engine. There is no `ctx` method to register a replacement engine. `graphEngine` appears in that plugin's `kinds` index only.
 
-### `ctx.scheduler`
+### `ctx.capability("borg.scheduler", "^1")`
 
 Permission `scheduler.manage`: `schedule` `scheduleCron` `cancel`.
 
-### `ctx.runtime`
+### `ctx.capability("borg.runtime", "^1")`
 
 Permission `runtime.background`. `spawn(task)` runs until dispose or deactivate.
 
-### `ctx.process`
+### `ctx.capability("borg.process", "^1")`
 
 Permission `subprocess:mcp`. `spawn(command, args, options)` returns pid, stdio streams, `exit`, `close`, `kill`.
 
 Architecture text still mentions `subprocess:uv` and `subprocess:node`. The spawn wrapper checks `subprocess:mcp` only.
 
-### `ctx.http`
+### `ctx.capability("borg.http", "^1")`
 
 Permission `network:dynamic`. `fetch` is the standard Fetch API, audited by `NetworkService`.
 
-Several bundled LLM plugins also declare `network:api.openai.com` and similar host tokens. `ctx.http.fetch` does not read those tokens. Declaring a host does not grant fetch, and `network:dynamic` is not limited to a host list.
+Several bundled LLM plugins also declare `network:api.openai.com` and similar host tokens. `ctx.capability("borg.http", "^1").fetch` does not read those tokens. Declaring a host does not grant fetch, and `network:dynamic` is not limited to a host list.
 
-### `ctx.channels`
+### `ctx.capability("borg.channels", "^1")`
 
 | Method | Permission | Kind |
 | --- | --- | --- |
@@ -241,29 +250,29 @@ Several bundled LLM plugins also declare `network:api.openai.com` and similar ho
 
 Adapters receive inbound drafts through the `ingest` callback supplied at `start`. They must not emit inbound events themselves.
 
-### `ctx.webSockets`
+### `ctx.capability("borg.webSockets", "^1")`
 
 Permission `network:websocket`. `connect(url, options)`.
 
-### `ctx.tls`
+### `ctx.capability("borg.tls", "^1")`
 
 Permission `network:tls`. `connect({ host, port, ... })`.
 
-### `ctx.oauth`
+### `ctx.capability("borg.oauth", "^1")`
 
 Permission `oauth.connect`: `connect` `snapshot` `accessToken` `disconnect`.
 
-### `ctx.window`
+### `ctx.capability("borg.window", "^1")`
 
 Permission `window.show`. `show()` focuses the desktop window.
 
-### `ctx.notify`
+### `ctx.capability("borg.notify", "^1")`
 
 Permission `notifications:send`. Toast, optional OS notification.
 
-### `ctx.dataDir`
+### `ctx.capability("borg.dataDir", "^1")`
 
-String path if `fs:pluginData` is declared. Empty string otherwise. Not a method.
+The host returns a path string when the plugin declares `fs:pluginData`.
 
 ## Renderer context (`PluginUiContext`)
 
@@ -351,13 +360,13 @@ These `kinds` values are required at the matching `register*` call:
 | `toolProvider` | `ctx.tools.registerProvider` |
 | `llmProvider` | `ctx.models.registerProvider` |
 | `promptSlot` | `ctx.prompts.registerSlot` |
-| `memoryProvider` | `ctx.memory.registerProvider` |
-| `promptScanner` | `ctx.scanners.register` |
-| `graphStep` | `ctx.graphs.registerStep` |
-| `graphTrigger` | `ctx.graphs.registerTrigger` |
-| `channel` | `ctx.channels.register` |
-| `configStore` | `ctx.persistence.registerConfigStore` |
-| `secretStore` | `ctx.persistence.registerSecretStore` |
+| `memoryProvider` | `ctx.capability("borg.memory", "^1").registerProvider` |
+| `promptScanner` | `ctx.capability("borg.scanners", "^1").register` |
+| `graphStep` | `ctx.capability("borg.graphs", "^1").registerStep` |
+| `graphTrigger` | `ctx.capability("borg.graphs", "^1").registerTrigger` |
+| `channel` | `ctx.capability("borg.channels", "^1").register` |
+| `configStore` | `ctx.capability("borg.persistence", "^1").registerConfigStore` |
+| `secretStore` | `ctx.capability("borg.persistence", "^1").registerSecretStore` |
 
 UI kinds are listed under `ctx.ui`.
 
@@ -420,14 +429,14 @@ Used as flags, not as the permission on a dedicated method:
 
 | Token | Effect |
 | --- | --- |
-| `fs:pluginData` | Non-empty `ctx.dataDir` |
+| `fs:pluginData` | Non-empty `ctx.capability("borg.dataDir", "^1")` |
 | `fs:sessionWorkspace` | Tools registered by this plugin may use the session workspace |
 
-Appears in some manifests and in architecture examples, not as the check on `ctx.http.fetch` or `ctx.process.spawn`:
+Appears in some manifests and in architecture examples, not as the check on `ctx.capability("borg.http", "^1").fetch` or `ctx.capability("borg.process", "^1").spawn`:
 
 | Token | Actual check |
 | --- | --- |
-| `network:<hostname>` | Unused by `ctx.http.fetch`. Fetch needs `network:dynamic` |
+| `network:<hostname>` | Unused by `ctx.capability("borg.http", "^1").fetch`. Fetch needs `network:dynamic` |
 | `subprocess:uv` `subprocess:node` | Unused. Spawn needs `subprocess:mcp` |
 
 ## Helpers on the SDK

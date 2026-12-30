@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import type { LoopEvent, LoopRunSnapshot, LoopStartInput } from "@borg-agent/contracts";
 import type { GraphDefinition } from "../src/contract";
 import {
@@ -298,7 +299,7 @@ export function createGraphHarness(
     },
   );
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.graphs",
     signal: new AbortController().signal,
     bus,
@@ -543,7 +544,7 @@ export function createGraphHarness(
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   const flush = async (): Promise<void> => {
     for (;;) {

@@ -11,7 +11,7 @@ import {
 import {
   defineUiPlugin,
   type EmbeddedContentRendererProps,
-} from "@borg-agent/plugin-sdk";
+} from "@borg-agent/plugin-sdk/desktop";
 import {
   Show,
   createMemo,

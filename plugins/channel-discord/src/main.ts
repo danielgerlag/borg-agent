@@ -178,7 +178,7 @@ export class DiscordChannelController {
 
   #restFor(account: DiscordChannelAccount): DiscordRestClient {
     return new DiscordRestClient({
-      http: this.#context.http,
+      http: this.#context.capability("borg.http", "^1"),
       readToken: () =>
         this.#context.secrets.get(
           connectorSecretKey(account.id, DISCORD_TOKEN_SECRET_KEY),
@@ -284,7 +284,7 @@ export class DiscordChannelController {
       task: undefined,
     };
     this.#sessions.set(account.id, session);
-    session.registration = this.#context.channels.register({
+    session.registration = this.#context.capability("borg.channels", "^1").register({
       id: connectorAdapterId(DISCORD_ADAPTER_ID, account.id),
       capacity: "private",
       destinations: [...account.allowedChannelIds],
@@ -317,7 +317,7 @@ export class DiscordChannelController {
     signal: AbortSignal,
   ): Disposable {
     const runtime = new DiscordGatewayRuntime({
-      webSockets: this.#context.webSockets,
+      webSockets: this.#context.capability("borg.webSockets", "^1"),
       rest: session.rest,
       readToken: () =>
         this.#context.secrets.get(
@@ -337,7 +337,7 @@ export class DiscordChannelController {
     session.runtime = runtime;
     let task: Disposable | undefined;
     try {
-      task = this.#context.runtime.spawn((taskSignal) =>
+      task = this.#context.capability("borg.runtime", "^1").spawn((taskSignal) =>
         runtime.run(AbortSignal.any([taskSignal, signal])),
       );
     } catch {

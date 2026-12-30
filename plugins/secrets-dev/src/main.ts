@@ -192,10 +192,10 @@ export default definePlugin({
   },
   async activate(context) {
     const provider = new DevelopmentSecretStore(
-      path.join(context.dataDir, "secrets.json"),
+      path.join(context.capability("borg.dataDir", "^1"), "secrets.json"),
     );
     await provider.initialize();
-    context.persistence.registerSecretStore(provider);
+    context.capability("borg.persistence", "^1").registerSecretStore(provider);
     context.logger.warn(
       "Development secret storage is active; values are stored as local plaintext",
     );

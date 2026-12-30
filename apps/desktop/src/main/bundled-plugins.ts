@@ -13,6 +13,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "main": "@borg/plugin-a2a/main",
       "ui": "@borg/plugin-a2a/ui",
       "permissions": [
+        "a2a.read",
         "loops.start",
         "personas.read",
         "tools.invoke",

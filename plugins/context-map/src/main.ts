@@ -81,7 +81,7 @@ export default definePlugin({
           return undefined;
         }
         const strategy =
-          context.personas.get(slotContext.personaId)?.contextMapStrategy ??
+          context.capability("borg.personas", "^1").get(slotContext.personaId)?.contextMapStrategy ??
           "general";
         const files = await slotContext.workspace.listFiles();
         const selected =

@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   executionIdSchema,
   modelOperationPrefixSchema,
@@ -352,7 +353,7 @@ function createChatHarnessContext(
     instructions: "Be useful.",
     preferredModels: ["borg.mock-llm:mock:scripted"],
   });
-  const context: PluginContext = {
+  const context: PluginContext = createFakePluginContext({
     pluginId: CHAT_PLUGIN_ID,
     signal: new AbortController().signal,
     bus,
@@ -525,7 +526,7 @@ function createChatHarnessContext(
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  };
+  });
 
   const invoke = <TCommand extends CommandDefinition>(
     command: TCommand,
@@ -712,7 +713,7 @@ describe("borg.chat harness", () => {
       created.sessionId,
     );
     const turnId = crypto.randomUUID();
-    const turn = await fixture.context.executions.bind({
+    const turn = await fixture.context.capability("borg.executions", "^1").bind({
       mode: "continuation",
       subject: {
         kind: "chat-turn",
@@ -1063,9 +1064,9 @@ describe("borg.chat harness", () => {
       recalled.push(hits.map((record) => record.text).join("\n"));
       return originalStart(input);
     });
-    fixture.context.memory.write = (input: MemoryWriteInput) =>
+    fixture.context.capability("borg.memory", "^1").write = (input: MemoryWriteInput) =>
       memory.write("borg.chat", input);
-    fixture.context.memory.retrieve = (query: MemoryQuery) =>
+    fixture.context.capability("borg.memory", "^1").retrieve = (query: MemoryQuery) =>
       memory.retrieve(query);
 
     const harness = await createTestHarness(chatPlugin, fixture.context);

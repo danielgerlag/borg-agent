@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { describe, expect, it } from "vitest";
 import type {
   PluginContext,
@@ -23,7 +24,7 @@ const ALL_STAGES: readonly PromptScanStage[] = [
 
 function createScannerFixture() {
   let scanner: PromptScannerContribution | undefined;
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.security.prompt-injection",
     signal: new AbortController().signal,
     scanners: {
@@ -38,7 +39,7 @@ function createScannerFixture() {
         };
       },
     },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
   return {
     context,
     scanner: () => {

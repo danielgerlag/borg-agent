@@ -1,3 +1,5 @@
+import { satisfiesBorgEngine } from "./engine-range";
+export { isSemanticVersion, isValidBorgEngineRange, satisfiesBorgEngine } from "./engine-range";
 import type {
   BusEnvelope,
   ChannelAttachmentHandle,
@@ -16,19 +18,16 @@ import type {
   ExecutionRootBindInput,
   ExecutionSecuritySummary,
   ExecutionSubject,
-  EmbeddedContentSnapshot,
   FeedbackAnswer,
   LoopEvent,
   LoopRunSnapshot,
   LoopStartInput,
   ModelCompletionRequest,
   ModelCompletionResult,
-  ModelDescriptor,
   ModelGatewayRequest,
   ModelOperationKey,
   ModelUsage,
   ParentExecutionGrant,
-  PendingInteraction,
   Persona,
   Skill,
   ProviderEgress,
@@ -340,23 +339,6 @@ export interface PluginLoops {
   ): Disposable;
 }
 
-export interface PluginUiLoops {
-  start(input: LoopStartInput): Promise<LoopRunSnapshot>;
-  get(runId: string): Promise<LoopRunSnapshot | undefined>;
-  list(): Promise<readonly LoopRunSnapshot[]>;
-  subscribe(
-    runId: string,
-    handler: (event: LoopEvent) => void | Promise<void>,
-  ): Promise<Disposable>;
-  pause(runId: string): Promise<boolean>;
-  resume(runId: string): Promise<boolean>;
-  cancel(runId: string): Promise<boolean>;
-}
-
-export interface PluginUiInteractions {
-  list(): Promise<readonly PendingInteraction[]>;
-}
-
 export interface HumanInputRequest {
   readonly title?: string | undefined;
   readonly prompt: string;
@@ -387,13 +369,6 @@ export interface PluginInteractions {
 export interface PluginCost {
   summary(): CostSummary;
   subscribe(handler: (summary: CostSummary) => void | Promise<void>): Disposable;
-}
-
-export interface PluginUiCost {
-  summary(): Promise<CostSummary>;
-  subscribe(
-    handler: (summary: CostSummary) => void | Promise<void>,
-  ): Promise<Disposable>;
 }
 
 export interface PluginPersonas {
@@ -815,24 +790,13 @@ export interface PluginBus {
   ): Disposable;
 }
 
-export interface PluginContext {
-  readonly pluginId: string;
-  readonly signal: AbortSignal;
-  readonly bus: PluginBus;
-  readonly config: PluginConfig;
-  readonly store: PluginStore;
-  readonly secrets: PluginSecrets;
+export interface PluginCapabilities {
   readonly persistence: PluginPersistenceContributions;
   readonly executions: PluginExecutions;
-  readonly tools: PluginTools;
-  readonly models: PluginModels;
-  readonly loops: PluginLoops;
-  readonly interactions: PluginInteractions;
   readonly cost: PluginCost;
   readonly personas: PluginPersonas;
   readonly skills: PluginSkills;
   readonly workspace: PluginWorkspace;
-  readonly prompts: PluginPrompts;
   readonly memory: PluginMemory;
   readonly sandbox: PluginSandbox;
   readonly scanners: PluginScanners;
@@ -845,7 +809,7 @@ export interface PluginContext {
   readonly webSockets: PluginWebSockets;
   readonly tls: PluginTls;
   readonly oauth: PluginOAuth;
-  readonly a2a?: {
+  readonly a2a: {
     snapshot(): {
       readonly enabled: boolean;
       readonly listening: boolean;
@@ -858,11 +822,40 @@ export interface PluginContext {
   };
   readonly dataDir: string;
   notify(request: NotificationRequest): void;
+}
+
+export interface PluginContext {
+  readonly pluginId: string;
+  readonly signal: AbortSignal;
+  readonly bus: PluginBus;
+  readonly config: PluginConfig;
+  readonly store: PluginStore;
+  readonly secrets: PluginSecrets;
+  readonly tools: PluginTools;
+  readonly models: PluginModels;
+  readonly loops: PluginLoops;
+  readonly interactions: PluginInteractions;
+  readonly prompts: PluginPrompts;
   readonly logger: PluginLogger;
   readonly host: {
     readonly version: string;
     readonly platform: string;
   };
+  capability<K extends keyof PluginCapabilities>(
+    id: `borg.${K}`,
+    range: string,
+  ): PluginCapabilities[K];
+}
+
+export class CapabilityError extends Error {
+  constructor(
+    readonly id: string,
+    readonly code: "unavailable" | "permission" | "version",
+    detail: string,
+  ) {
+    super(`Capability ${id}: ${detail}`);
+    this.name = "CapabilityError";
+  }
 }
 
 export interface PluginContributionDeclaration {
@@ -955,165 +948,52 @@ export async function createTestHarness(
   };
 }
 
-export interface FlightDeckWidgetContribution<TComponent = unknown> {
-  readonly id: string;
-  readonly label: string;
-  readonly order?: number;
-  readonly placement?: "primary" | "developer";
-  readonly component: TComponent;
+
+
+/** Supply only the services exercised by the test. Missing host methods fail on use. */
+export function createFakePluginContext(
+  overrides: Partial<PluginContext & PluginCapabilities> = {},
+): PluginContext {
+  function missing<T>(service: string): T {
+    return new Proxy({}, {
+      get(_, key) {
+        throw new Error(`Provide a fake for ${service}.${String(key)}`);
+      },
+    }) as T;
+  }
+  return {
+    pluginId: overrides.pluginId ?? "test.plugin",
+    signal: overrides.signal ?? new AbortController().signal,
+    host: overrides.host ?? { version: "0.1.0", platform: "test" },
+    logger: overrides.logger ?? console,
+    bus: overrides.bus ?? missing("bus"),
+    config: overrides.config ?? missing("config"),
+    store: overrides.store ?? missing("store"),
+    secrets: overrides.secrets ?? missing("secrets"),
+    tools: overrides.tools ?? missing("tools"),
+    models: overrides.models ?? missing("models"),
+    loops: overrides.loops ?? missing("loops"),
+    interactions: overrides.interactions ?? missing("interactions"),
+    prompts: overrides.prompts ?? missing("prompts"),
+    capability: (<K extends keyof PluginCapabilities>(
+      id: `borg.${K}`, range: string,
+    ): PluginCapabilities[K] => {
+      const key = id.slice(5) as K;
+      const value = overrides[key];
+      if (!Object.hasOwn(overrides, key) || value === undefined) {
+        if (overrides.capability) return overrides.capability(id, range);
+        throw new CapabilityError(id, "unavailable", "no fake provided");
+      }
+      checkCapabilityVersion(id, range);
+      return value;
+    }),
+  };
 }
 
-export interface WorkspaceViewContribution<TComponent = unknown> {
-  readonly id: string;
-  readonly label: string;
-  readonly order?: number;
-  readonly placement?: "primary" | "developer";
-  /** Rail icon. The shell draws a default when this is omitted. */
-  readonly icon?: (props: { readonly size?: number }) => unknown;
-  readonly component: TComponent;
-}
-
-export interface SettingsPageContribution<TComponent = unknown> {
-  readonly id: string;
-  readonly label: string;
-  readonly order?: number;
-  readonly placement?: "primary" | "developer";
-  readonly group?: string;
-  readonly component: TComponent;
-}
-
-export interface WizardStepContribution<TComponent = unknown> {
-  readonly id: string;
-  readonly label: string;
-  readonly order?: number;
-  readonly required?: boolean;
-  readonly isComplete?: () => boolean;
-  readonly component: TComponent;
-}
-
-export interface InteractionRendererProps {
-  readonly interaction: PendingInteraction;
-  respond(response: import("@borg-agent/contracts").InteractionResponse): Promise<void>;
-}
-
-export interface InteractionRendererContribution<TComponent = unknown> {
-  readonly id: string;
-  readonly kind: "tool_approval" | "classification" | "human_input";
-  readonly component: TComponent;
-}
-
-export interface EmbeddedContentRendererProps {
-  readonly content: EmbeddedContentSnapshot;
-}
-
-export interface EmbeddedContentRendererContribution<TComponent = unknown> {
-  readonly id: string;
-  readonly component: TComponent;
-}
-
-export interface PluginUiHost<TComponent = unknown> {
-  registerWorkspaceView(contribution: WorkspaceViewContribution<TComponent>): Disposable;
-  registerSettingsPage(contribution: SettingsPageContribution<TComponent>): Disposable;
-  registerWizardStep(contribution: WizardStepContribution<TComponent>): Disposable;
-  registerFlightDeckWidget(
-    contribution: FlightDeckWidgetContribution<TComponent>,
-  ): Disposable;
-  registerInteractionRenderer(
-    contribution: InteractionRendererContribution<
-      (props: InteractionRendererProps) => unknown
-    >,
-  ): Disposable;
-  registerEmbeddedContentRenderer(
-    contribution: EmbeddedContentRendererContribution<
-      (props: EmbeddedContentRendererProps) => unknown
-    >,
-  ): Disposable;
-  getEmbeddedContentRenderer(
-    id: string,
-  ):
-    | EmbeddedContentRendererContribution<
-        (props: EmbeddedContentRendererProps) => unknown
-      >
-    | undefined;
-}
-
-export interface PluginUiBus {
-  invoke<TCommand extends CommandDefinition>(
-    command: TCommand,
-    input: CommandInput<TCommand>,
-  ): Promise<CommandOutput<TCommand>>;
-  provides(command: CommandDefinition): Promise<boolean>;
-  on<TEvent extends EventDefinition>(
-    event: TEvent,
-    handler: (
-      payload: EventPayload<TEvent>,
-      envelope: BusEnvelope,
-    ) => void | Promise<void>,
-  ): Promise<Disposable>;
-}
-
-export interface PluginUiPersonas {
-  get(personaId: string): Promise<Persona | undefined>;
-  list(includeArchived?: boolean): Promise<readonly Persona[]>;
-  getDefault(): Promise<Persona>;
-  setDefault(personaId: string): Promise<Persona>;
-  create(candidate: unknown): Promise<Persona>;
-  update(
-    personaId: string,
-    patch: Readonly<Record<string, unknown>>,
-  ): Promise<Persona>;
-}
-
-export interface PluginUiSkills {
-  get(skillId: string): Promise<Skill | undefined>;
-  list(includeArchived?: boolean): Promise<readonly Skill[]>;
-  create(candidate: unknown): Promise<Skill>;
-  update(
-    skillId: string,
-    patch: Readonly<Record<string, unknown>>,
-  ): Promise<Skill>;
-  archive(skillId: string): Promise<void>;
-}
-
-export interface PluginUiModels {
-  list(): Promise<readonly ModelDescriptor[]>;
-}
-
-export interface PluginUiFiles {
-  getPathForFile(file: File): string;
-  startDrag(sessionId: string, relativePaths: readonly string[]): void;
-  copyWorkspaceFiles(
-    sessionId: string,
-    relativePaths: readonly string[],
-  ): Promise<void>;
-  readClipboardPaths(): Promise<readonly string[]>;
-  openWorkspaceFile(sessionId: string, path: string): Promise<void>;
-  revealWorkspaceFile(sessionId: string, path: string): Promise<void>;
-}
-
-export interface PluginUiContext<TComponent = unknown> {
-  readonly pluginId: string;
-  readonly bus: PluginUiBus;
-  readonly ui: PluginUiHost<TComponent>;
-  readonly config: Pick<PluginConfig, "get" | "update">;
-  readonly secrets: Pick<PluginSecrets, "set" | "delete" | "has">;
-  readonly loops: PluginUiLoops;
-  readonly interactions: PluginUiInteractions;
-  readonly personas: PluginUiPersonas;
-  readonly skills: PluginUiSkills;
-  readonly models: PluginUiModels;
-  readonly cost: PluginUiCost;
-  readonly files: PluginUiFiles;
-  notify(request: NotificationRequest): Promise<void>;
-}
-
-export interface PluginUiDefinition<TComponent = unknown> {
-  readonly id: string;
-  activate(context: PluginUiContext<TComponent>): void | Disposable | Promise<void | Disposable>;
-}
-
-export function defineUiPlugin<TComponent>(
-  plugin: PluginUiDefinition<TComponent>,
-): PluginUiDefinition<TComponent> {
-  return Object.freeze(plugin);
+export function checkCapabilityVersion(id: string, range: string): void {
+  const version = "1.0.0";
+  const normalized = range.trim().replace(/^\^(\d+)$/, "^$1.0.0");
+  if (!normalized || !satisfiesBorgEngine(normalized, version)) {
+    throw new CapabilityError(id, "version", `requested ${range}, host provides ${version}`);
+  }
 }

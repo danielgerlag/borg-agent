@@ -130,7 +130,7 @@ describe("MCP stdio fixture", () => {
     cleanups.push(() => harness.shutdown());
 
     const malformed = await StdioTransport.open({
-      process: harness.context.process,
+      process: harness.context.capability("borg.process", "^1"),
       command: process.execPath,
       args: ["-e", replyThen('"{not-json\\n"')],
     });
@@ -140,7 +140,7 @@ describe("MCP stdio fixture", () => {
     await malformedPeer.close().catch(() => undefined);
 
     const oversized = await StdioTransport.open({
-      process: harness.context.process,
+      process: harness.context.capability("borg.process", "^1"),
       command: process.execPath,
       args: [
         "-e",

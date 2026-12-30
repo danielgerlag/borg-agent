@@ -8,7 +8,7 @@ import {
   type RemoteRunStatusDocument,
   type RemoteWorker,
 } from "@borg-agent/contracts";
-import { defineUiPlugin } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { Button, Dialog, Panel, Select, TextField } from "@borg/ui-kit";
 import { Server } from "lucide-solid";
 import {
