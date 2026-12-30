@@ -148,7 +148,7 @@ async function runScenario(scenario: BattleScenario): Promise<void> {
       await fixture.flush();
     }
 
-    const instance = engine.getInstance(instanceId);
+    const instance = await engine.getInstance(instanceId);
     expect(instance, scenario.id).toBeDefined();
     if (scenario.expect.status) {
       expect(instance?.status, scenario.id).toBe(scenario.expect.status);

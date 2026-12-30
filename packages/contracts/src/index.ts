@@ -483,10 +483,16 @@ export const modelContentPartSchema = z.discriminatedUnion("type", [
 
 export type ModelContentPart = z.infer<typeof modelContentPartSchema>;
 
-export const modelReasoningBlockSchema = z.object({
-  text: z.string(),
-  signature: z.string().min(1).optional(),
-}).strict().readonly();
+export const modelReasoningBlockSchema = z.union([
+  z.object({
+    text: z.string(),
+    signature: z.string().min(1).optional(),
+  }).strict(),
+  z.object({
+    type: z.literal("redacted_thinking"),
+    data: z.string().min(1),
+  }).strict(),
+]).readonly();
 
 export type ModelReasoningBlock = z.infer<typeof modelReasoningBlockSchema>;
 
@@ -1193,7 +1199,7 @@ export const personaSchema = z
     mcpServers: z.array(mcpServerConfigSchema).max(64).default([]),
     loopStrategy: strategyIdSchema.default("react"),
     toolExecutionMode: z
-      .enum(["sequential-partial", "sequential-full", "parallel"])
+      .literal("sequential-partial")
       .default("sequential-partial"),
     skillIds: z.array(z.string().min(1)).default([]),
     contextMapStrategy: z

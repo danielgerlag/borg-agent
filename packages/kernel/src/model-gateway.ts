@@ -32,6 +32,7 @@ import {
   type ProviderDispatchPermit,
 } from "@borg-agent/plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
+import { fitsModelBudget, modelBudget, type ModelBudget } from "./model-budget";
 import { StoreFacade } from "./persistence";
 
 export {
@@ -47,7 +48,9 @@ export { IndeterminateModelCallError } from "@borg-agent/plugin-sdk";
 
 const STORE_NAMESPACE = "kernel.execution-security";
 const MODEL_CALL_PREFIX = "model-calls/";
+const DEFAULT_MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const DEFAULT_MAX_HELD_OUTPUT_BYTES = 1_048_576;
+const DEFAULT_MAX_PARTS = 4096;
 const pluginIdSchema = z.string().min(1).max(200);
 const providerIdSchema = z
   .string()
@@ -361,7 +364,10 @@ export interface ModelGatewayAuthorizerPort {
 
 export interface ModelGatewayOptions {
   readonly fallbackPreferences?: readonly string[];
+  readonly maxRequestBytes?: number;
+  readonly maxRequestParts?: number;
   readonly maxHeldOutputBytes?: number;
+  readonly maxHeldOutputParts?: number;
 }
 
 export interface ModelGatewayDependencies {
@@ -443,15 +449,22 @@ export class ModelGateway {
   readonly #providers = new Map<string, RegisteredProvider>();
   readonly #revokedRegistrationIds = new Set<string>();
   readonly #fallbackPreferences: readonly string[];
-  readonly #maxHeldOutputBytes: number;
+  readonly #requestBudget: ModelBudget;
+  readonly #outputBudget: ModelBudget;
 
   constructor(readonly dependencies: ModelGatewayDependencies) {
     this.#fallbackPreferences = Object.freeze([
       ...(dependencies.options?.fallbackPreferences ?? []),
     ]);
-    this.#maxHeldOutputBytes =
-      dependencies.options?.maxHeldOutputBytes ??
-      DEFAULT_MAX_HELD_OUTPUT_BYTES;
+    const { options } = dependencies;
+    this.#requestBudget = modelBudget(
+      options?.maxRequestBytes ?? DEFAULT_MAX_REQUEST_BYTES,
+      options?.maxRequestParts ?? DEFAULT_MAX_PARTS,
+    );
+    this.#outputBudget = modelBudget(
+      options?.maxHeldOutputBytes ?? DEFAULT_MAX_HELD_OUTPUT_BYTES,
+      options?.maxHeldOutputParts ?? DEFAULT_MAX_PARTS,
+    );
   }
 
   /** Only live dispatches emit usage, including billable partial results. */
@@ -601,6 +614,22 @@ export class ModelGateway {
       })
       .strict()
       .parse(principalCandidate);
+    // Reject large collections before the schema clones their items. Include
+    // options now if a provider was requested explicitly. The definitive check
+    // below also covers providers resolved from preferences or a replay.
+    if (requestCandidate && typeof requestCandidate === "object") {
+      const providerId = Reflect.get(requestCandidate, "providerId");
+      const options = Reflect.get(requestCandidate, "providerOptions");
+      const selected = typeof providerId === "string" && options && typeof options === "object" &&
+        Object.hasOwn(options, providerId) ? { [providerId]: Reflect.get(options, providerId) } : undefined;
+      if (!fitsModelBudget({
+        messages: Reflect.get(requestCandidate, "messages"),
+        tools: Reflect.get(requestCandidate, "tools"),
+        providerOptions: selected,
+      }, this.#requestBudget)) {
+        throw new Error("Model request exceeds its byte or part limit");
+      }
+    }
     const request = modelGatewayRequestSchema.parse(requestCandidate);
     const initialSecurity = executionSecuritySummarySchema.parse(
       await this.dependencies.executions.summary(
@@ -640,6 +669,9 @@ export class ModelGateway {
       ...(request.generation && { generation: request.generation }),
       ...(options && { providerOptions: { [target.providerId]: options } }),
     };
+    if (!fitsModelBudget(providerRequest, this.#requestBudget)) {
+      throw new Error("Model request exceeds its byte or part limit");
+    }
     const canonicalInput = stableJson(providerRequest);
     const inputScanText = modelInputScanText(providerRequest);
     const requestDigest = hashText(
@@ -790,6 +822,8 @@ export class ModelGateway {
     const permitState: DispatchPermitState = { value: "ready" };
     let dispatched: DispatchedModelCall | undefined;
     const permit: ProviderDispatchPermit = Object.freeze({
+      maxOutputBytes: this.#outputBudget.bytes,
+      maxOutputParts: this.#outputBudget.parts,
       commit: async () => {
         if (permitState.value !== "ready") {
           throw new Error("Provider dispatch permit is already consumed");
@@ -915,7 +949,7 @@ export class ModelGateway {
             );
           }
           heldBytes += Buffer.byteLength(token);
-          if (heldBytes > this.#maxHeldOutputBytes) {
+          if (heldBytes > this.#outputBudget.bytes) {
             throw new Error(
               `Provider ${registration.provider.id} output exceeded the in-memory hold limit`,
             );
@@ -985,13 +1019,12 @@ export class ModelGateway {
     }
     const committedDispatch = dispatched;
     const result = modelCompletionResultSchema.parse(resultCandidate);
-    const canonicalOutput = stableJson({
+    const output = {
       content: result.content,
       reasoning: result.reasoning,
       toolCalls: result.toolCalls,
-    });
-    const resultBytes = Buffer.byteLength(canonicalOutput);
-    if (resultBytes > this.#maxHeldOutputBytes) {
+    };
+    if (!fitsModelBudget(output, this.#outputBudget)) {
       await this.dependencies.journal.save({
         ...call,
         phase: "failed",
@@ -1013,6 +1046,7 @@ export class ModelGateway {
         `Provider ${registration.provider.id} output exceeded the in-memory hold limit`,
       );
     }
+    const canonicalOutput = stableJson(output);
     if (
       signal.aborted ||
       this.#providers.get(registration.provider.id) !== registration
@@ -1417,6 +1451,7 @@ function stableJson(value: unknown): string {
 
 function scanReasoning(fields: string[], prefix: string, reasoning: ModelMessage["reasoning"]) {
   reasoning?.forEach((block, index) => {
+    if ("data" in block) return; // Opaque provider state, never diagnostic text.
     fields.push(scanField(`${prefix}.reasoning.${index}.text`, block.text));
     if (block.signature) fields.push(scanField(`${prefix}.reasoning.${index}.signature`, block.signature));
   });

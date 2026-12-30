@@ -9,9 +9,10 @@ import {
   graphsLaunch,
   graphsListDefinitions,
   graphsListInstances,
+  graphsListRunning,
   graphValueMapSchema,
   type GraphDefinition,
-  type GraphInstance,
+  type GraphSummary,
 } from "./contract";
 import type { Disposable } from "@borg-agent/plugin-sdk";
 import type { PluginUiContext } from "@borg-agent/plugin-sdk/desktop";
@@ -26,7 +27,6 @@ import {
 import {
   For,
   Show,
-  createMemo,
   createSignal,
   onCleanup,
   onMount,
@@ -42,7 +42,7 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function statusLabel(status: GraphInstance["status"]): string {
+function statusLabel(status: GraphSummary["status"]): string {
   switch (status) {
     case "running":
       return "Running";
@@ -57,7 +57,7 @@ function statusLabel(status: GraphInstance["status"]): string {
   }
 }
 
-function isLive(status: GraphInstance["status"]): boolean {
+function isLive(status: GraphSummary["status"]): boolean {
   return status === "running" || status === "waiting";
 }
 
@@ -85,9 +85,10 @@ export function createGraphOperations(
     const [definitions, setDefinitions] = createSignal<
       readonly GraphDefinition[]
     >([]);
-    const [instances, setInstances] = createSignal<readonly GraphInstance[]>(
-      [],
-    );
+    const [live, setLive] = createSignal<readonly GraphSummary[]>([]);
+    const [recent, setRecent] = createSignal<readonly GraphSummary[]>([]);
+    const [next, setNext] = createSignal<string>();
+    const [cursor, setCursor] = createSignal<string>();
     const [loading, setLoading] = createSignal(true);
     const [error, setError] = createSignal<string>();
     const [launchingId, setLaunchingId] = createSignal<string>();
@@ -99,35 +100,31 @@ export function createGraphOperations(
     const subscriptions: Disposable[] = [];
     let active = true;
 
-    const live = createMemo(() =>
-      instances().filter((instance) => isLive(instance.status)),
-    );
-    const recent = createMemo(() =>
-      instances().filter((instance) => !isLive(instance.status)).slice(0, 12),
-    );
-
-    const refresh = async (): Promise<void> => {
+    let request = 0;
+    const refresh = async (after = cursor()): Promise<void> => {
+      const current = ++request;
       try {
-        const [definitionResult, instanceResult] = await Promise.all([
+        const [definitionResult, running, page] = await Promise.all([
           context.bus.invoke(graphsListDefinitions, {}),
-          context.bus.invoke(graphsListInstances, {}),
+          context.bus.invoke(graphsListRunning, {}),
+          context.bus.invoke(graphsListInstances, {
+            limit: 12,
+            ...(after ? { cursor: after } : {}),
+          }),
         ]);
-        if (!active) {
-          return;
-        }
+        if (!active || current !== request) return;
         setDefinitions(definitionResult.definitions);
-        setInstances(
-          [...instanceResult.instances].sort((left, right) =>
-            right.updatedAt.localeCompare(left.updatedAt),
-          ),
-        );
+        setLive(running.instances);
+        setRecent(page.instances.filter(({ status }) => !isLive(status)));
+        setNext(page.nextCursor);
+        setCursor(after);
         setError(undefined);
       } catch (failure) {
-        if (active) {
+        if (active && current === request) {
           setError(describeError(failure));
         }
       } finally {
-        if (active) {
+        if (active && current === request) {
           setLoading(false);
         }
       }
@@ -167,7 +164,7 @@ export function createGraphOperations(
       await launchSaved(definition, {});
     };
 
-    const cancel = async (instance: GraphInstance): Promise<void> => {
+    const cancel = async (instance: GraphSummary): Promise<void> => {
       setCancellingId(instance.id);
       setError(undefined);
       try {
@@ -390,6 +387,18 @@ export function createGraphOperations(
                   </For>
                 </ul>
               </Show>
+              <div class="mt-3 flex gap-2">
+                <Show when={cursor()}>
+                  <Button size="sm" variant="secondary" onClick={() => void refresh("")}>
+                    Latest runs
+                  </Button>
+                </Show>
+                <Show when={next()}>
+                  <Button size="sm" variant="secondary" onClick={() => void refresh(next())}>
+                    Older runs
+                  </Button>
+                </Show>
+              </div>
             </Panel>
           </div>
         </div>

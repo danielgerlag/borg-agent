@@ -1304,6 +1304,23 @@ describe("LoopManager", () => {
     );
   });
 
+  it.each(["parallel", "sequential-full"])("rejects %s before persisting personas", async (mode) => {
+    const { store } = createSecurityRuntime();
+    const personas = new PersonaService(store);
+    await personas.initialize();
+    const candidate = {
+      id: "user/author", name: "Author", instructions: "Write",
+      preferredModels: ["borg.mock-llm:mock:scripted"],
+    };
+    await expect(personas.create({ ...candidate, toolExecutionMode: mode })).rejects.toThrow(/toolExecutionMode/);
+    expect((await personas.create(candidate)).toolExecutionMode).toBe("sequential-partial");
+    await expect(personas.update(candidate.id, { name: "Changed", toolExecutionMode: mode }))
+      .rejects.toThrow(/toolExecutionMode/);
+    const restored = new PersonaService(store);
+    await restored.initialize();
+    expect(restored.get(candidate.id)).toMatchObject({ name: "Author", toolExecutionMode: "sequential-partial" });
+  });
+
   it("runs CodeAct in a node sandbox and keeps writes inside the workspace", async () => {
     const runtime = createSecurityRuntime();
     const personas = new PersonaService(runtime.store);
@@ -1314,6 +1331,7 @@ describe("LoopManager", () => {
       instructions: "Write files by emitting javascript fences.",
       preferredModels: ["borg.mock-llm:mock:scripted"],
       loopStrategy: "code-act",
+      toolExecutionMode: "sequential-partial",
     });
     const root = await mkdtemp(path.join(os.tmpdir(), "borg-codeact-"));
     const workspaces = new WorkspaceService(root);

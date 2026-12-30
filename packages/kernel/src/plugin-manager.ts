@@ -1,23 +1,19 @@
-import type { AgentProfiles, CapabilityProvider, HostCapabilities } from "./host-services";
+import { bindPluginContext, type PluginOperation } from "./plugin-context";
+import type { AgentProfiles, CapabilityProvider } from "./host-services";
 import {
   isKernelOnlyEvent,
-  type CommandDefinition,
   type ExecutionResultFlow,
   type ExecutionSubject,
   type ParentExecutionGrant,
 } from "@borg-agent/contracts";
 import {
-  CapabilityError,
-  checkCapabilityVersion,
   pluginManifestSchema,
   type BorgPluginManifest,
   type Disposable,
   type PluginContributionDeclaration,
   type PluginContext,
   type PluginDefinition,
-  type PluginLogger,
 } from "@borg-agent/plugin-sdk";
-import type { PluginCapabilities } from "@borg-agent/plugin-sdk/capabilities";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { CommandEventBus } from "./command-event-bus";
@@ -53,32 +49,6 @@ export type PluginStatus =
   | "deactivating"
   | "disabled"
   | "failed";
-
-const capabilityPermissions: Record<keyof PluginCapabilities, readonly string[]> = {
-  loopStrategies: ["loops.strategy"],
-  persistence: [],
-  executions: ["executions.manage"],
-  cost: ["cost.read"],
-  personas: ["personas.read", "personas.write"],
-  skills: ["personas.read", "personas.write"],
-  workspace: ["workspace.manage"],
-  memory: ["memory.read", "memory.write", "memory.provide"],
-  sandbox: ["sandbox.run"],
-  scanners: ["scanners.register"],
-  graphs: ["graphs.contribute", "graphs.readContributions"],
-  scheduler: ["scheduler.manage"],
-  runtime: ["runtime.background"],
-  process: ["subprocess:mcp"],
-  http: ["network:dynamic"],
-  channels: ["channels.register", "channels.send"],
-  webSockets: ["network:websocket"],
-  tls: ["network:tls"],
-  oauth: ["oauth.connect"],
-  a2a: ["a2a.read"],
-  window: ["window.show"],
-  dataDir: ["fs:pluginData"],
-  notify: ["notifications:send"],
-};
 
 export interface PluginSource {
   readonly manifest: unknown;
@@ -227,16 +197,6 @@ function definitionsAgree(manifest: BorgPluginManifest, definition: PluginDefini
   );
 }
 
-function createConsoleLogger(pluginId: string): PluginLogger {
-  const prefix = `[plugin:${pluginId}]`;
-  return {
-    debug: (message, metadata) => console.debug(prefix, message, metadata ?? {}),
-    info: (message, metadata) => console.info(prefix, message, metadata ?? {}),
-    warn: (message, metadata) => console.warn(prefix, message, metadata ?? {}),
-    error: (message, metadata) => console.error(prefix, message, metadata ?? {}),
-  };
-}
-
 async function withTimeout(
   operation: () => void | Promise<void>,
   timeoutMs: number,
@@ -259,6 +219,31 @@ async function withTimeout(
   }
 }
 
+class ActivationCancelled extends Error {}
+
+interface PendingActivation {
+  cancel(): void;
+  readonly finished: Promise<void>;
+}
+
+// Plugin code may ignore cancellation. Release the manager immediately while
+// retaining a rejection handler for the abandoned operation.
+async function duringActivation<T>(signal: AbortSignal, operation: Promise<T>): Promise<T> {
+  let abort!: () => void;
+  const cancellation = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+  try {
+    const result = await Promise.race([operation, cancellation]);
+    signal.throwIfAborted();
+    return result;
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 export class PluginManager {
   readonly #records = new Map<string, PluginRecord>();
   readonly #sources = new Map<string, PluginSource>();
@@ -266,16 +251,15 @@ export class PluginManager {
   #overrides: Record<string, boolean> = {};
   readonly #active = new Map<string, ActivePlugin>();
   readonly #activationOrder: string[] = [];
+  readonly #pending = new Map<string, PendingActivation>();
+  readonly #changes = new Map<string, Promise<PluginCatalogEntry>>();
+  #shutdownGeneration = 0;
+  #draining = 0;
   readonly #stopping = new Map<string, Promise<void>>();
   readonly #subscribers = new Map<symbol, () => void | Promise<void>>();
   readonly #shutdownTimeoutMs: number;
   readonly #options: PluginManagerOptions;
-  readonly #operationContext = new AsyncLocalStorage<{
-    readonly pluginId: string;
-    readonly commandId: string;
-    readonly signal: AbortSignal;
-    active: boolean;
-  }>();
+  readonly #operationContext = new AsyncLocalStorage<PluginOperation>();
   readonly #parentExecutionGrantContext =
     new AsyncLocalStorage<ParentExecutionGrant>();
 
@@ -327,6 +311,7 @@ export class PluginManager {
     }
 
     const manifest: BorgPluginManifest = parsedManifest.data;
+    if (this.#draining) throw new PluginLoadError(manifest.id, "Plugins are shutting down");
     if (source.isolation && manifest.contributes.kinds?.some(
       (kind) => kind === "configStore" || kind === "secretStore",
     )) {
@@ -369,6 +354,12 @@ export class PluginManager {
     });
 
     const controller = new AbortController();
+    let finish!: () => void;
+    const pending = {
+      cancel: () => controller.abort(new ActivationCancelled()),
+      finished: new Promise<void>((resolve) => { finish = resolve; }),
+    };
+    this.#pending.set(manifest.id, pending);
     const disposables: Disposable[] = [];
     const operations = new Set<Promise<unknown>>();
     const stagedRegistrations: StagedRegistration[] = [];
@@ -393,7 +384,10 @@ export class PluginManager {
           controller.abort(error);
         }
       };
-      definition = asDefinition(await (source.isolation ? source.loadMain(onFailure) : source.loadMain()));
+      definition = asDefinition(await duringActivation(
+        controller.signal,
+        source.isolation ? source.loadMain(onFailure) : source.loadMain(),
+      ));
       if (!definitionsAgree(manifest, definition)) {
         throw new PluginLoadError(
           manifest.id,
@@ -401,12 +395,13 @@ export class PluginManager {
         );
       }
 
-      const commandIds = new Set(manifest.contributes.commands ?? []);
-      const eventIds = new Set(manifest.contributes.events ?? []);
-      const contributionKinds = new Set(manifest.contributes.kinds ?? []);
       const permissions = new Set(grants);
       const track = <TDisposable extends Disposable>(disposable: TDisposable): TDisposable => {
-        disposables.push(disposable);
+        if (controller.signal.aborted) {
+          void this.#disposeAll([disposable]);
+        } else {
+          disposables.push(disposable);
+        }
         return disposable;
       };
       const trackOperation = <T>(operation: Promise<T>): Promise<T> => {
@@ -427,6 +422,7 @@ export class PluginManager {
         let disposed = false;
         const placeholder: Disposable = {
           dispose: async () => {
+            if (disposed) return;
             disposed = true;
             await committed?.dispose();
           },
@@ -441,57 +437,6 @@ export class PluginManager {
         });
         return placeholder;
       };
-      const assertContextActive = (): void => {
-        if (controller.signal.aborted) {
-          throw new Error(`Plugin ${manifest.id} context is no longer active`);
-        }
-      };
-      const assertOrdinaryContext = (): void => {
-        if (activationOptions.bootstrapConfigStore === true) {
-          throw new Error(
-            `Bootstrap config store ${manifest.id} cannot use ordinary host services`,
-          );
-        }
-      };
-      const assertPermission = (permission: string): void => {
-        if (!permissions.has(permission)) {
-          const reason = source.isolation ? "was not granted" : "did not declare";
-          throw new Error(`Plugin ${manifest.id} ${reason} permission ${permission}`);
-        }
-      };
-      const assertContribution = (kind: string): void => {
-        if (!contributionKinds.has(kind)) {
-          throw new Error(`Plugin ${manifest.id} did not declare contribution ${kind}`);
-        }
-      };
-      const requireService = <T>(service: T | undefined, name: string): T => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!service) throw new Error(`${name} is unavailable`);
-        return service;
-      };
-      const requireConfig = () => requireService(this.#options.config, "Config facade");
-      const requireStore = () => requireService(this.#options.store, "Store facade");
-      const requireSecrets = () => requireService(this.#options.secrets, "Secrets facade");
-      const requireSkills = () => requireService(this.#options.skills, "Skill service");
-      const requireWorkspaces = () => requireService(this.#options.workspaces, "Workspace service");
-      const requirePrompts = () => requireService(this.#options.prompts, "Prompt assembler");
-      const requireMemory = () => requireService(this.#options.memory, "Memory facade");
-      const requireTools = () => requireService(this.#options.tools, "Tool service");
-      const requireModels = () => requireService(this.#options.models, "Model gateway");
-      const requireExecutions = () => requireService(this.#options.executions, "Execution security service");
-      const requireLoops = () => requireService(this.#options.loops, "Loop manager");
-      const requireInteractions = () => requireService(this.#options.interactions, "Interaction service");
-      const requireScanners = () => requireService(this.#options.scanners, "Prompt scanner registry");
-      // The config store needs the registry before ordinary services are available.
-      const requirePersistence = (): PersistenceRegistry => {
-        assertContextActive();
-        if (!this.#options.persistence) {
-          throw new Error("Persistence registry is unavailable");
-        }
-        return this.#options.persistence;
-      };
-
       if (
         definition.configSchema &&
         activationOptions.bootstrapConfigStore === true
@@ -505,793 +450,45 @@ export class PluginManager {
           );
         }
       } else if (definition.configSchema) {
-        const config = requireConfig();
+        controller.signal.throwIfAborted();
+        const config = this.#options.config;
+        if (!config) throw new Error("Config facade is unavailable");
         track(config.registerSchema(manifest.id, definition.configSchema));
-        await config.get(manifest.id);
+        await duringActivation(controller.signal, config.get(manifest.id));
       }
 
-      const services: Omit<PluginContext, "capability"> &
-        Omit<PluginCapabilities, keyof HostCapabilities> & HostCapabilities = {
-        ...this.#options.capabilities?.bind({
-          pluginId: manifest.id,
-          signal: controller.signal,
-          assertPermission: (permission) => {
-            assertContextActive();
-            assertOrdinaryContext();
-            assertPermission(permission);
-          },
-          assertContribution,
-          stage,
-          track,
-          trackOperation,
-          currentCommand: () => this.#operationContext.getStore(),
-          outsideCommand: (operation) => this.#operationContext.exit(operation),
-        }),
-        pluginId: manifest.id,
+      context = bindPluginContext({
+        manifest,
+        permissions,
+        isolated: !!source.isolation,
+        bootstrapConfigStore: activationOptions.bootstrapConfigStore === true,
+        dependencies: this.#options,
+        hostVersion: this.hostVersion,
+        bus: this.bus,
+        operationContext: this.#operationContext,
+        parentExecutionGrantContext: this.#parentExecutionGrantContext,
         signal: controller.signal,
-        host: {
-          version: this.hostVersion,
-          platform: process.platform,
-        },
-        dataDir:
-          permissions.has("fs:pluginData")
-            ? (this.#options.getPluginDataDirectory?.(manifest.id) ?? "")
-            : "",
-        logger: createConsoleLogger(manifest.id),
-        config: {
-          get: () => requireConfig().get(manifest.id),
-          update: (patch) => requireConfig().update(manifest.id, patch),
-          watch: (handler) =>
-            stage(() => requireConfig().watch(manifest.id, handler)),
-        },
-        store: {
-          get: (key) => requireStore().get(manifest.id, key),
-          set: (key, value) => requireStore().set(manifest.id, key, value),
-          delete: (key) => requireStore().delete(manifest.id, key),
-          list: (prefix) => requireStore().list(manifest.id, prefix),
-          transaction: (operations) =>
-            requireStore().transaction(manifest.id, operations),
-        },
-        secrets: {
-          get: (key) => {
-            assertOrdinaryContext();
-            assertPermission("secrets:read");
-            return requireSecrets().get(manifest.id, key);
-          },
-          set: (key, value) => {
-            assertOrdinaryContext();
-            assertPermission("secrets:write");
-            return requireSecrets().set(manifest.id, key, value);
-          },
-          delete: (key) => {
-            assertOrdinaryContext();
-            assertPermission("secrets:write");
-            return requireSecrets().delete(manifest.id, key);
-          },
-          has: (key) => {
-            assertOrdinaryContext();
-            assertPermission("secrets:read");
-            return requireSecrets().has(manifest.id, key);
-          },
-        },
-        persistence: {
-          registerConfigStore: (provider) => {
-            assertContribution("configStore");
-            return stage(() =>
-              requirePersistence().registerConfigStore(manifest.id, provider),
-            );
-          },
-          registerSecretStore: (provider) => {
-            assertOrdinaryContext();
-            assertContribution("secretStore");
-            return stage(() =>
-              requirePersistence().registerSecretStore(manifest.id, provider),
-            );
-          },
-        },
-        executions: {
-          bind: (intent) => {
-            assertPermission("executions.manage");
-            const resultFlow =
-              intent.mode === "resume"
-                ? "detached"
-                : (this.#options.executionResultFlow?.(
-                    manifest.id,
-                    intent.subject,
-                  ) ?? "merge_to_parent");
-            return requireExecutions().bind(
-              manifest.id,
-              intent,
-              resultFlow,
-            );
-          },
-          grant: async (executionId) => {
-            assertPermission("executions.manage");
-            await requireExecutions().snapshot(
-              manifest.id,
-              executionId,
-            );
-            return await requireExecutions().createParentGrant({
-              parentExecutionId: executionId,
-              granteePluginId: manifest.id,
-            });
-          },
-        },
-        tools: {
-          register: (tool) => {
-            assertPermission("tools.register");
-            assertContribution("tool");
-            return stage(() =>
-              requireTools().register(
-                manifest.id,
-                {
-                  ...tool,
-                  execute: (input, execution) => {
-                    const execute = () =>
-                      trackOperation(
-                      Promise.resolve().then(async () =>
-                        tool.execute(input, {
-                          ...execution,
-                          signal: AbortSignal.any([
-                            execution.signal,
-                            controller.signal,
-                          ]),
-                        }),
-                      ),
-                      );
-                    return execution.parentExecutionGrant
-                      ? this.#parentExecutionGrantContext.run(
-                          execution.parentExecutionGrant,
-                          execute,
-                        )
-                      : execute();
-                  },
-                },
-                {
-                  workspaceAccess:
-                    permissions.has("fs:sessionWorkspace"),
-                },
-              ),
-            );
-          },
-          registerProvider: (provider) => {
-            assertPermission("tools.provide");
-            assertContribution("toolProvider");
-            const open = provider.prepare ?? provider.open;
-            if (typeof open !== "function") {
-              throw new Error(
-                `Invalid tool provider contribution ${provider.id}`,
-              );
-            }
-            return stage(() =>
-              requireTools().registerProvider(
-                manifest.id,
-                {
-                  ...provider,
-                  prepare: (scope) =>
-                    trackOperation(
-                      Promise.resolve().then(async () => {
-                        const catalog = await open({
-                          ...scope,
-                          signal: AbortSignal.any([
-                            scope.signal,
-                            controller.signal,
-                          ]),
-                        });
-                        const closer = catalog.close ?? catalog.dispose;
-                        let closed = false;
-                        return {
-                          definitions: catalog.definitions,
-                          execute: (toolId, input, execution) => {
-                            const execute = () =>
-                              trackOperation(
-                                Promise.resolve().then(() =>
-                                  catalog.execute(toolId, input, {
-                                    ...execution,
-                                    signal: AbortSignal.any([
-                                      execution.signal,
-                                      controller.signal,
-                                    ]),
-                                  }),
-                                ),
-                              );
-                            return execution.parentExecutionGrant
-                              ? this.#parentExecutionGrantContext.run(
-                                  execution.parentExecutionGrant,
-                                  execute,
-                                )
-                              : execute();
-                          },
-                          ...(typeof closer === "function"
-                            ? {
-                                close: () => {
-                                  if (closed) {
-                                    return;
-                                  }
-                                  closed = true;
-                                  return trackOperation(
-                                    Promise.resolve().then(() =>
-                                      closer.call(catalog),
-                                    ),
-                                  );
-                                },
-                              }
-                            : {}),
-                        };
-                      }),
-                    ),
-                },
-                {
-                  workspaceAccess: permissions.has("fs:sessionWorkspace"),
-                },
-              ),
-            );
-          },
-          registerExecutionScope: ({
-            runId,
-            executionId,
-            sessionId,
-            personaId,
-            allowedTools = ["*"],
-          }) => {
-            assertPermission("tools.invoke");
-            const persona = personaId
-              ? (() => {
-                  assertPermission("personas.read");
-                  assertContextActive();
-                  assertOrdinaryContext();
-                  const match = this.#options.profiles?.get(personaId);
-                  if (!match || match.archived) {
-                    throw new Error(`Persona ${personaId} is unavailable`);
-                  }
-                  return match;
-                })()
-              : undefined;
-            let workspaceRoot: string | undefined;
-            if (permissions.has("workspace.manage")) {
-              const workspace = requireWorkspaces().get(manifest.id, sessionId);
-              if (!workspace) {
-                throw new Error(
-                  `Workspace ${sessionId} is unavailable to ${manifest.id}`,
-                );
-              }
-              workspaceRoot = workspace.rootPath;
-            }
-            const registration = stage(() =>
-              requireTools().registerRunPolicy(
-                runId,
-                manifest.id,
-                allowedTools,
-                {
-                  executionId,
-                  sessionId,
-                  ...(workspaceRoot ? { workspaceRoot } : {}),
-                  ...(persona ? { persona, personaId: persona.id } : {}),
-                  ...(persona
-                    ? { additionalAllowedTools: persona.allowedTools }
-                    : {}),
-                },
-              ),
-            );
-            return {
-              dispose: () => registration.dispose(),
-              prepare: () =>
-                trackOperation(
-                  Promise.resolve().then(async () => {
-                    if (executionId) {
-                      const summary = await requireExecutions().summary(
-                        manifest.id,
-                        executionId,
-                      );
-                      if (summary.lifecycle.state !== "open") {
-                        throw new Error(
-                          `Execution ${executionId} is closed`,
-                        );
-                      }
-                      requireTools().bindExecutionClassification(
-                        runId,
-                        manifest.id,
-                        executionId,
-                        summary.classification,
-                      );
-                    }
-                    await requireTools().prepareScope(runId);
-                  }),
-                ),
-            };
-          },
-          invoke: (toolId, input, invocationOptions) => {
-            assertPermission("tools.invoke");
-            const operation = this.#operationContext.getStore();
-            if (operation && !operation.active) {
-              throw new Error(
-                `Command ${operation.commandId} context is no longer active`,
-              );
-            }
-            const runId = invocationOptions?.runId;
-            const refreshExecutionClassification = runId
-              ? async () => {
-                  const executionId =
-                    requireTools().executionIdForRun(runId);
-                  if (!executionId) {
-                    return;
-                  }
-                  const summary = await requireExecutions().summary(
-                    manifest.id,
-                    executionId,
-                  );
-                  requireTools().bindExecutionClassification(
-                    runId,
-                    manifest.id,
-                    executionId,
-                    summary.classification,
-                  );
-                }
-              : undefined;
-            return requireTools().invoke(toolId, input, {
-              callerPluginId: manifest.id,
-              runId,
-              ...(refreshExecutionClassification
-                ? {
-                    beforeAuthorization:
-                      refreshExecutionClassification,
-                    beforeCommit: refreshExecutionClassification,
-                  }
-                : {}),
-              signal: AbortSignal.any([
-                ...(invocationOptions?.signal
-                  ? [invocationOptions.signal]
-                  : []),
-                ...(operation ? [operation.signal] : []),
-                controller.signal,
-              ]),
-            });
-          },
-          listCatalog: () => {
-            assertPermission("tools.invoke");
-            return requireTools().listDefinitions(["*"]);
-          },
-        },
-        models: {
-          registerProvider: (provider) => {
-            assertPermission("models.register");
-            assertContribution("llmProvider");
-            return stage(() =>
-              requireModels().registerProvider(manifest.id, provider, {
-                ownerSignal: controller.signal,
-                trackOperation,
-              }),
-            );
-          },
-          complete: (request, signal) => {
-            assertOrdinaryContext();
-            assertPermission("models.complete");
-            const operation = this.#operationContext.getStore();
-            if (operation && !operation.active) {
-              throw new Error(
-                `Command ${operation.commandId} context is no longer active`,
-              );
-            }
-            let completionRequest = { ...request, tools: [] };
-            if (
-              completionRequest.providerId === undefined &&
-              completionRequest.modelId === undefined &&
-              this.#options.profiles
-            ) {
-              const personas = this.#options.profiles;
-              const persona = completionRequest.personaId
-                ? personas.get(completionRequest.personaId)
-                : personas.getDefault();
-              const target = requireModels().resolveAuxiliaryTarget(persona);
-              if (target) {
-                completionRequest = {
-                  ...completionRequest,
-                  providerId: target.providerId,
-                  modelId: target.modelId,
-                };
-              }
-            }
-            return requireModels().complete(
-              {
-                ownerPluginId: manifest.id,
-                feature: "plugin_completion",
-              },
-              completionRequest,
-              signal
-                ? AbortSignal.any([
-                    signal,
-                    ...(operation ? [operation.signal] : []),
-                    controller.signal,
-                  ])
-                : operation
-                  ? AbortSignal.any([operation.signal, controller.signal])
-                  : controller.signal,
-            );
-          },
-        },
-        loopStrategies: {
-          register: (strategy) => {
-            assertPermission("loops.strategy");
-            assertContribution("loopStrategy");
-            return stage(() => requireLoops().registerStrategy(manifest.id, strategy));
-          },
-        },
-        loops: {
-          start: async (input) => {
-            assertPermission("loops.start");
-            const operation = this.#operationContext.getStore();
-            if (operation && !operation.active) {
-              throw new Error(
-                `Command ${operation.commandId} context is no longer active`,
-              );
-            }
-            return this.#operationContext.exit(() =>
-              requireLoops().start(
-                input,
-                manifest.id,
-                operation
-                  ? AbortSignal.any([operation.signal, controller.signal])
-                  : controller.signal,
-                permissions.has("tools.invoke"),
-              ),
-            );
-          },
-          get: (runId) => {
-            assertPermission("loops.start");
-            return requireLoops().get(runId, manifest.id);
-          },
-          list: () => {
-            assertPermission("loops.start");
-            return requireLoops().list(manifest.id);
-          },
-          pause: (runId) => {
-            assertPermission("loops.start");
-            return requireLoops().pause(runId, manifest.id);
-          },
-          resume: (runId) => {
-            assertPermission("loops.start");
-            return requireLoops().resume(runId, manifest.id);
-          },
-          cancel: (runId) => {
-            assertPermission("loops.start");
-            return requireLoops().cancel(runId, manifest.id);
-          },
-          subscribe: (runId, handler) => {
-            assertPermission("loops.start");
-            return track(
-              requireLoops().subscribeRun(runId, manifest.id, (event) =>
-                trackOperation(Promise.resolve(handler(event))),
-              ),
-            );
-          },
-        },
-        interactions: {
-          requestHumanInput: (request, signal) => {
-            assertPermission("interactions.request:human_input");
-            const operation = this.#operationContext.getStore();
-            if (
-              operation?.pluginId !== manifest.id ||
-              !commandIds.has(operation.commandId) ||
-              !operation.active
-            ) {
-              throw new Error(
-                `Plugin ${manifest.id} may request human input only while handling its own active command`,
-              );
-            }
-            const wait = requireInteractions().requestHumanInput(
-              manifest.id,
-              request,
-              signal
-                ? AbortSignal.any([
-                    signal,
-                    operation.signal,
-                    controller.signal,
-                  ])
-                : AbortSignal.any([operation.signal, controller.signal]),
-            );
-            return {
-              interactionId: wait.interaction.id,
-              response: wait.response,
-            };
-          },
-        },
-        skills: {
-          get: (skillId) => {
-            assertPermission("personas.read");
-            return requireSkills().get(skillId);
-          },
-          list: (includeArchived) => {
-            assertPermission("personas.read");
-            return requireSkills().list(includeArchived);
-          },
-          create: (candidate) => {
-            assertPermission("personas.write");
-            return requireSkills().create(candidate);
-          },
-          update: (skillId, patch) => {
-            assertPermission("personas.write");
-            return requireSkills().update(skillId, patch);
-          },
-          archive: (skillId) => {
-            assertPermission("personas.write");
-            return requireSkills().archive(skillId);
-          },
-        },
-        workspace: {
-          allocate: (sessionId) => {
-            assertPermission("workspace.manage");
-            return requireWorkspaces().allocate(manifest.id, sessionId);
-          },
-          get: (sessionId) => {
-            assertPermission("workspace.manage");
-            return requireWorkspaces().get(manifest.id, sessionId);
-          },
-          listFiles: (sessionId) => {
-            assertPermission("workspace.manage");
-            return requireWorkspaces().listFiles(manifest.id, sessionId);
-          },
-          readFile: (sessionId, relativePath) => {
-            assertPermission("workspace.manage");
-            return requireWorkspaces().readFile(
-              manifest.id,
-              sessionId,
-              relativePath,
-            );
-          },
-          importNativePaths: (sessionId, nativePaths, destDir) => {
-            assertPermission("workspace.manage");
-            return requireWorkspaces().importNativePaths(
-              manifest.id,
-              sessionId,
-              nativePaths,
-              destDir,
-            );
-          },
-          release: (sessionId) => {
-            assertPermission("workspace.manage");
-            return requireWorkspaces().release(manifest.id, sessionId);
-          },
-        },
-        prompts: {
-          registerSlot: (slot) => {
-            assertPermission("prompts.register");
-            assertContribution("promptSlot");
-            if (!slot.id.startsWith(`${manifest.id}.`)) {
-              throw new Error(
-                `Prompt slot ${slot.id} must use the ${manifest.id} namespace`,
-              );
-            }
-            return stage(() => requirePrompts().registerSlot(slot));
-          },
-        },
-        memory: {
-          registerProvider: (provider) => {
-            assertPermission("memory.provide");
-            assertContribution("memoryProvider");
-            return stage(() =>
-              requireMemory().registerProvider(manifest.id, provider),
-            );
-          },
-          write: (input) => {
-            assertPermission("memory.write");
-            return requireMemory().write(manifest.id, input);
-          },
-          retrieve: (query) => {
-            assertPermission("memory.read");
-            return requireMemory().retrieve(query);
-          },
-        },
-        scanners: {
-          register: (scanner) => {
-            assertPermission("scanners.register");
-            assertContribution("promptScanner");
-            return stage(() =>
-              requireScanners().register(manifest.id, {
-                ...scanner,
-                scan: (scanContext) =>
-                  trackOperation(
-                    Promise.resolve().then(() =>
-                      scanner.scan({
-                        ...scanContext,
-                        signal: AbortSignal.any([
-                          scanContext.signal,
-                          controller.signal,
-                        ]),
-                      }),
-                    ),
-                  ),
-              }),
-            );
-          },
-        },
-        runtime: {
-          spawn: (task) => {
-            assertOrdinaryContext();
-            assertPermission("runtime.background");
-            assertContextActive();
-            const taskController = new AbortController();
-            const signal = AbortSignal.any([
-              taskController.signal,
-              controller.signal,
-            ]);
-            const operation = this.#operationContext.exit(() =>
-              Promise.resolve().then(() => task(signal)),
-            );
-            void trackOperation(operation).catch((error: unknown) => {
-              if (!signal.aborted) {
-                console.error(
-                  `[kernel] background task from ${manifest.id} failed`,
-                  error,
-                );
-              }
-            });
-            return track({
-              dispose: () => {
-                taskController.abort(
-                  new Error(`Background task from ${manifest.id} was cancelled`),
-                );
-              },
-            });
-          },
-        },
-        window: {
-          show: () => {
-            assertContextActive();
-            assertOrdinaryContext();
-            assertPermission("window.show");
-            if (!this.#options.showWindow) {
-              throw new Error("Window service is unavailable");
-            }
-            this.#options.showWindow();
-          },
-        },
-        notify: (request) => {
-          assertContextActive();
-          assertOrdinaryContext();
-          assertPermission("notifications:send");
-          if (!this.#options.notifications) {
-            throw new Error("Notification service is unavailable");
-          }
-          void this.#options.notifications
-            .notify(manifest.id, request)
-            .catch((error: unknown) =>
-              console.error(`[kernel] notification from ${manifest.id} failed`, error),
-            );
-        },
-        bus: {
-          handle: (command, handler) => {
-            assertOrdinaryContext();
-            return stage(() =>
-              this.bus.handle(manifest.id, commandIds, command, (input, signal, envelope) => {
-                const operationSignal = AbortSignal.any([
-                  signal,
-                  controller.signal,
-                ]);
-                const operation = {
-                  pluginId: manifest.id,
-                  commandId: command.id,
-                  signal: operationSignal,
-                  active: true,
-                };
-                const handle = () =>
-                  this.#operationContext.run(operation, async () => {
-                    const expire = (): void => {
-                      operation.active = false;
-                    };
-                    operationSignal.addEventListener("abort", expire, {
-                      once: true,
-                    });
-                    if (operationSignal.aborted) {
-                      expire();
-                    }
-                    try {
-                      return await handler(input, operationSignal, envelope);
-                    } finally {
-                      expire();
-                      operationSignal.removeEventListener("abort", expire);
-                    }
-                  });
-                const pending = envelope.parentExecutionGrant
-                  ? this.#parentExecutionGrantContext.run(
-                      envelope.parentExecutionGrant,
-                      handle,
-                    )
-                  : handle();
-                return trackOperation(pending);
-              }),
-            );
-          },
-          invoke: (command, input, invocationOptions) => {
-            assertOrdinaryContext();
-            if (controller.signal.aborted) {
-              throw new Error(`Plugin ${manifest.id} context is no longer active`);
-            }
-            const operation = this.#operationContext.getStore();
-            return this.bus.invoke(command, input, {
-              source: { kind: "plugin", id: manifest.id },
-              parentExecutionGrant:
-                this.#parentExecutionGrantContext.getStore(),
-              signal: invocationOptions?.signal
-                ? AbortSignal.any([
-                    invocationOptions.signal,
-                    ...(operation ? [operation.signal] : []),
-                    controller.signal,
-                  ])
-                : operation
-                  ? AbortSignal.any([operation.signal, controller.signal])
-                  : controller.signal,
-            });
-          },
-          provides: (command: CommandDefinition) => {
-            assertOrdinaryContext();
-            return !controller.signal.aborted && this.bus.provides(command);
-          },
-          emit: (event, payload) => {
-            assertOrdinaryContext();
-            if (
-              !activationCommitted ||
-              (controller.signal.aborted && !this.#active.has(manifest.id))
-            ) {
-              throw new Error(
-                `Plugin ${manifest.id} emitted ${event.id} outside its active lifecycle`,
-              );
-            }
-            return this.bus.emit(manifest.id, eventIds, event, payload);
-          },
-          on: (event, handler) => {
-            assertOrdinaryContext();
-            return stage(() => this.bus.on(manifest.id, event, handler));
-          },
-        },
-      };
+        isActive: () => this.#active.get(manifest.id)?.controller === controller,
+        stage,
+        track,
+        trackOperation,
+      });
 
-      context = {
-        pluginId: services.pluginId,
-        signal: services.signal,
-        bus: services.bus,
-        config: services.config,
-        store: services.store,
-        secrets: services.secrets,
-        tools: services.tools,
-        models: services.models,
-        loops: services.loops,
-        interactions: services.interactions,
-        prompts: services.prompts,
-        logger: services.logger,
-        host: services.host,
-        capability: <K extends keyof PluginCapabilities>(id: `borg.${K}`, range: string) => {
-          assertContextActive();
-          const key = id.slice(5) as K;
-          if (!id.startsWith("borg.") || !Object.hasOwn(capabilityPermissions, key)) {
-            throw new CapabilityError(id, "unavailable", "unknown service");
-          }
-          const required = capabilityPermissions[key];
-          if (key === "persistence") {
-            if (!contributionKinds.has("configStore") && !contributionKinds.has("secretStore")) {
-              throw new CapabilityError(id, "permission", "requires a storage contribution");
-            }
-          } else if (!required.some((permission) => permissions.has(permission))) {
-            throw new CapabilityError(id, "permission", `requires ${required.join(" or ")}`);
-          }
-          checkCapabilityVersion(id, range);
-          const service = services[key];
-          if (service === undefined) {
-            throw new CapabilityError(id, "unavailable", "host did not install this service");
-          }
-          return service as PluginCapabilities[K];
-        },
-      };
-
-      const activationDisposable = await definition.activate(context);
-      if (activationDisposable) {
-        track(activationDisposable);
-      }
+      controller.signal.throwIfAborted();
+      await duringActivation(
+        controller.signal,
+        Promise.resolve(definition.activate(context)).then((disposable) => {
+          if (disposable) track(disposable);
+        }),
+      );
 
       controller.signal.throwIfAborted();
       for (const registration of stagedRegistrations) {
         registration.commit();
       }
+      controller.signal.throwIfAborted();
       activationCommitted = true;
+      this.#pending.delete(manifest.id);
 
       this.#active.set(manifest.id, {
         manifest: { ...manifest, permissions: [...permissions] },
@@ -1327,6 +524,12 @@ export class PluginManager {
       await this.#disposeAll(disposables);
       this.bus.removePlugin(manifest.id);
 
+      if (controller.signal.reason instanceof ActivationCancelled) {
+        const record: PluginRecord = { id: manifest.id, version: manifest.version, status: "disabled" };
+        this.#records.set(manifest.id, record);
+        this.#publishLifecycle();
+        return record;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.#records.set(manifest.id, {
         id: manifest.id,
@@ -1341,13 +544,19 @@ export class PluginManager {
         : new PluginLoadError(manifest.id, `Plugin ${manifest.id} failed to activate: ${message}`, {
             cause: error,
           });
+    } finally {
+      if (this.#pending.get(manifest.id) === pending) this.#pending.delete(manifest.id);
+      finish();
     }
   }
 
   async activateAll(sources: readonly PluginSource[]): Promise<readonly PluginRecord[]> {
+    if (this.#draining) return [];
+    const generation = this.#shutdownGeneration;
     this.#overrides = await this.#readOverrides();
     const records: PluginRecord[] = [];
     for (const source of sources) {
+      if (generation !== this.#shutdownGeneration) break;
       const parsed = pluginManifestSchema.safeParse(source.manifest);
       if (parsed.success) {
         this.#sources.set(parsed.data.id, source);
@@ -1398,6 +607,7 @@ export class PluginManager {
     pluginId: string,
     enabled: boolean,
   ): Promise<PluginCatalogEntry> {
+    if (this.#draining) throw new Error("Plugins are shutting down");
     const source = this.#sources.get(pluginId);
     const record = this.#records.get(pluginId);
     if (!source && !record) {
@@ -1408,33 +618,50 @@ export class PluginManager {
       throw new Error(`Plugin ${pluginId} is locked: ${lockReason}`);
     }
 
-    if (!source?.isolation) {
-      await this.#options.config?.update(PLUGIN_ENABLEMENT_NAMESPACE, { [pluginId]: enabled });
-      this.#overrides[pluginId] = enabled;
-    }
-
-    if (enabled) {
-      if (!this.#active.has(pluginId)) {
-        if (!source) {
-          throw new Error(`Plugin ${pluginId} has no stored source`);
-        }
-        await this.activate(source);
+    // Serialize preference writes and teardown per id, but interrupt a pending
+    // load/activation synchronously so a disable never waits on plugin code.
+    const previous = this.#changes.get(pluginId);
+    const generation = this.#shutdownGeneration;
+    const change = Promise.resolve(previous).catch(() => undefined).then(async () => {
+      if (!source?.isolation) {
+        await this.#options.config?.update(PLUGIN_ENABLEMENT_NAMESPACE, { [pluginId]: enabled });
+        this.#overrides[pluginId] = enabled;
       }
-    } else if (this.#active.has(pluginId)) {
-      await this.deactivate(pluginId);
-    } else {
-      this.#records.set(pluginId, {
-        id: pluginId,
-        version: record?.version ?? this.#sourceVersion(pluginId),
-        status: "disabled",
-      });
-      this.#publishLifecycle();
+      await this.#pending.get(pluginId)?.finished;
+      await this.#stopping.get(pluginId);
+      if (enabled) {
+        if (generation === this.#shutdownGeneration && this.#changes.get(pluginId) === change &&
+            !this.#active.has(pluginId)) {
+          if (!source) throw new Error(`Plugin ${pluginId} has no stored source`);
+          await this.activate(source);
+        }
+      } else if (this.#active.has(pluginId)) {
+        await this.deactivate(pluginId);
+      } else if (this.#records.get(pluginId)?.status !== "disabled") {
+        this.#records.set(pluginId, {
+          id: pluginId,
+          version: record?.version ?? this.#sourceVersion(pluginId),
+          status: "disabled",
+        });
+        this.#publishLifecycle();
+      }
+      return this.#toCatalogEntry(pluginId);
+    });
+    this.#changes.set(pluginId, change);
+    if (!enabled) this.#pending.get(pluginId)?.cancel();
+    try {
+      return await change;
+    } finally {
+      if (this.#changes.get(pluginId) === change) this.#changes.delete(pluginId);
     }
-
-    return this.#toCatalogEntry(pluginId);
   }
 
   async deactivate(pluginId: string): Promise<void> {
+    const pending = this.#pending.get(pluginId);
+    if (pending) {
+      pending.cancel();
+      return pending.finished;
+    }
     return this.#stop(pluginId);
   }
 
@@ -1537,6 +764,19 @@ export class PluginManager {
   }
 
   async deactivateAll(): Promise<void> {
+    this.#shutdownGeneration++;
+    this.#draining++;
+    try {
+      await this.#drain();
+    } finally {
+      this.#draining--;
+    }
+  }
+
+  async #drain(): Promise<void> {
+    const pending = [...this.#pending.values()];
+    for (const activation of pending) activation.cancel();
+    await Promise.allSettled([...this.#changes.values(), ...pending.map(({ finished }) => finished)]);
     for (const pluginId of [...this.#activationOrder].reverse()) {
       try {
         await this.deactivate(pluginId);

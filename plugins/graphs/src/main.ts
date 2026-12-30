@@ -188,17 +188,11 @@ export default definePlugin({
       }),
     }));
     context.bus.handle(graphsListRunning, ({ sessionId }) => ({
-      instances: engine
-        .listInstances(undefined, sessionId)
-        .filter(
-          ({ status }) => status === "running" || status === "waiting",
-        ),
+      instances: engine.listRunning(sessionId),
     }));
-    context.bus.handle(graphsListInstances, ({ graphId }) => ({
-      instances: engine.listInstances(graphId),
-    }));
-    context.bus.handle(graphsGetInstance, ({ instanceId }) => ({
-      instance: engine.getInstance(instanceId),
+    context.bus.handle(graphsListInstances, (page) => engine.listInstances(page));
+    context.bus.handle(graphsGetInstance, async ({ instanceId }) => ({
+      instance: await engine.getInstance(instanceId),
     }));
     context.bus.handle(graphsCancelInstance, async ({ instanceId }) => ({
       cancelled: await engine.cancel(instanceId),
@@ -556,8 +550,8 @@ export default definePlugin({
           outputClassification: "restricted",
           outputProvenance: "external",
         },
-        execute: ({ instanceId }) => ({
-          instance: engine.getInstance(instanceId),
+        execute: async ({ instanceId }) => ({
+          instance: await engine.getInstance(instanceId),
         }),
       }),
     );

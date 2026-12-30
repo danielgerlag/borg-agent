@@ -79,7 +79,7 @@ import { CommandEventBus } from "./command-event-bus";
 import { type Distribution } from "./distribution";
 import { InteractionService } from "./interaction-service";
 import { LoopManager } from "./loop-manager";
-import { ModelGateway } from "./model-gateway";
+import { ModelGateway, type ModelGatewayOptions } from "./model-gateway";
 import { NotificationService, type OsNotificationHandler } from "./notification-service";
 import { ConfigFacade, SecretFacade } from "./persistence";
 import { PluginManager, type PluginSource } from "./plugin-manager";
@@ -102,6 +102,7 @@ export interface KernelHost {
     readonly logError?: (message: string, error: unknown) => void;
 }
 export interface CreateKernelOptions {
+    readonly modelLimits?: Omit<ModelGatewayOptions, "fallbackPreferences">;
     readonly plugins: readonly PluginSource[];
     /** When set, only these plugins activate. Order follows `plugins`. */
     readonly distribution?: Distribution;
@@ -620,10 +621,13 @@ export declare const modelCallRecordSchema: z.ZodDiscriminatedUnion<[z.ZodObject
     outputDigest: z.ZodString;
     result: z.ZodReadonly<z.ZodObject<{
         content: z.ZodOptional<z.ZodString>;
-        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodUnion<readonly [z.ZodObject<{
             text: z.ZodString;
             signature: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>>>>>;
+        }, z.core.$strict>, z.ZodObject<{
+            type: z.ZodLiteral<"redacted_thinking">;
+            data: z.ZodString;
+        }, z.core.$strict>]>>>>>;
         toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
             id: z.ZodString;
             name: z.ZodString;
@@ -764,7 +768,10 @@ export interface ModelGatewayAuthorizerPort {
 }
 export interface ModelGatewayOptions {
     readonly fallbackPreferences?: readonly string[];
+    readonly maxRequestBytes?: number;
+    readonly maxRequestParts?: number;
     readonly maxHeldOutputBytes?: number;
+    readonly maxHeldOutputParts?: number;
 }
 export interface ModelGatewayDependencies {
     readonly journal: DurableModelCallJournal;
@@ -849,7 +856,7 @@ export declare class NotificationService {
 
 // dist/persistence.d.ts
 import type { ConfigStoreProvider, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
-import type { Disposable, JsonValue, PluginDefinition, StoreEntry, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
+import type { Disposable, JsonValue, PluginDefinition, StoreEntry, StorePage, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
 type ConfigSchema = NonNullable<PluginDefinition["configSchema"]>;
 type ConfigDocument = Readonly<Record<string, unknown>>;
 type ConfigListener = (config: ConfigDocument) => void | Promise<void>;
@@ -879,7 +886,7 @@ export declare class StoreFacade {
     get(pluginId: string, key: string): Promise<JsonValue | undefined>;
     set(pluginId: string, key: string, value: JsonValue): Promise<void>;
     delete(pluginId: string, key: string): Promise<void>;
-    list(pluginId: string, prefix?: string): Promise<readonly StoreEntry[]>;
+    list(pluginId: string, prefix?: string, page?: StorePage): Promise<readonly StoreEntry[]>;
     transaction(pluginId: string, operations: readonly StoreTransactionOperation[]): Promise<void>;
 }
 export declare class SecretFacade {

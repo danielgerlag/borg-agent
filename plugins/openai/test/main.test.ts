@@ -377,6 +377,24 @@ describe("OpenAIProvider", () => {
     });
   });
 
+  it("counts tool arguments across chunks together with the tool id and name", async () => {
+    const provider = new OpenAIProvider({
+      fetchImpl: async () => sseResponse(toolStreamFrames()),
+      getApiKey: async () => "sk-openai-test",
+    });
+    const request = {
+      modelId: OPENAI_DEFAULT_MODEL,
+      messages: [{ role: "user", content: "echo" }],
+      tools: [{ id: "tools.echo", description: "Echo", inputSchema: { type: "object" } }],
+    } as const;
+    const bytes = Buffer.byteLength('call_1tools.echo{"text":"hi"}');
+    const signal = new AbortController().signal;
+    await expect(provider.complete(request, { ...createProviderDispatchPermit(), maxOutputBytes: bytes - 1 }, signal))
+      .rejects.toEqual(new Error(SAFE_OPENAI_ERRORS.protocol));
+    await expect(provider.complete(request, { ...createProviderDispatchPermit(), maxOutputBytes: bytes }, signal))
+      .resolves.toMatchObject({ toolCalls: [{ id: "call_1", name: "tools.echo", input: { text: "hi" } }] });
+  });
+
   it("maps tool calls and a tool-result second turn", async () => {
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as {

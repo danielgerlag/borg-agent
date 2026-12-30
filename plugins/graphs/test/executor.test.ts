@@ -1,3 +1,5 @@
+import { chatAppend } from "@borg/plugin-chat/contract";
+import { archiveKey, summaryWrites } from "../src/history";
 import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   executionIdSchema,
@@ -30,7 +32,6 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSecurityRuntime } from "../../../packages/kernel/test/security-runtime";
 import {
-  GRAPH_ENGINE_ID,
   GraphEngine,
   validateGraphDefinition,
 } from "../src/executor";
@@ -259,7 +260,7 @@ function storedInstance(
   storedValues: ReadonlyMap<string, JsonValue>,
   instanceId: string,
 ) {
-  const value = storedObject(storedValues, `instances/${instanceId}`);
+  const value = storedObject(storedValues, `archive/${instanceId}`);
   const instance = value.instance;
   if (
     !isJsonObject(instance) ||
@@ -358,6 +359,141 @@ afterEach(async () => {
 });
 
 describe("GraphEngine", () => {
+  it("reads only recoverable work at startup and pages compact summaries across 2,000 finished runs", async () => {
+    const fixture = createGraphHarness();
+    const engine = await initializedEngine(fixture);
+    await engine.saveDefinition(linearDefinition({ id: "finished" }));
+    await engine.saveDefinition(linearDefinition({
+      id: "unfinished",
+      taskKind: "delay",
+      taskConfig: { durationMs: 60_000 },
+    }));
+    const sample = await engine.launch({
+      graphId: "finished",
+      input: { large: "a".repeat(4096) },
+      security: GRAPH_LAUNCH_SECURITY,
+    });
+    for (let i = 0; i < 2; i++) {
+      await engine.launch({ graphId: "unfinished", security: GRAPH_LAUNCH_SECURITY });
+    }
+    await fixture.flush();
+    const lookup = vi.spyOn(fixture.context.store, "get");
+    const detail = (await engine.getInstance(sample))!;
+    expect(lookup).toHaveBeenCalledWith(archiveKey(sample));
+    await engine.dispose();
+
+    const seed = storedObject(fixture.storedValues, archiveKey(sample));
+    const ids: string[] = [];
+    for (let i = 1; i < 2000; i++) {
+      const id = crypto.randomUUID();
+      ids.push(id);
+      const instance = { ...detail, id, createdAt: "2024-01-01T12:00:00.000Z" };
+      fixture.storedValues.set(archiveKey(id), {
+        ...seed,
+        instance: JSON.parse(JSON.stringify(instance)) as JsonValue,
+      });
+      for (const write of summaryWrites(instance)) {
+        if (write.type === "set") fixture.storedValues.set(write.key, write.value);
+      }
+    }
+
+    const restarted = createGraphHarness(fixture.storedValues);
+    const list = vi.spyOn(restarted.context.store, "list");
+    const get = vi.spyOn(restarted.context.store, "get");
+    const restored = await initializedEngine(restarted);
+    expect(list.mock.calls).toEqual([["definitions/current/"], ["instances/"]]);
+    expect(await list.mock.results[1]!.value).toHaveLength(2);
+    expect(get).not.toHaveBeenCalled();
+    expect(restored.listRunning()).toHaveLength(2);
+
+    const first = await restored.listInstances({ graphId: "finished" });
+    expect(list).toHaveBeenLastCalledWith("summaries/graph/finished/", { limit: 26 });
+    expect(first.instances).toHaveLength(25);
+    expect(first.instances[0]!.id).toBe(sample);
+    expect(first.nextCursor).toBeDefined();
+    expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(12_000);
+    expect(get).not.toHaveBeenCalled();
+
+    // A newer launch between pages must not move the cursor into duplicates.
+    await restored.launch({ graphId: "finished", security: GRAPH_LAUNCH_SECURITY });
+    await restarted.flush();
+    const next = await restored.listInstances({
+      graphId: "finished", cursor: first.nextCursor!, limit: 10,
+    });
+    expect([...first.instances.slice(1), ...next.instances].map(({ id }) => id))
+      .toEqual(ids.sort().slice(0, 34));
+    expect((await restored.listInstances({ graphId: "unfinished" })).nextCursor).toBeUndefined();
+    await expect(restored.listInstances({ limit: 101 })).rejects.toThrow();
+    await expect(restored.listInstances({ cursor: "../archive/" })).rejects.toThrow();
+    expect((await restored.getInstance(ids[0]!))?.input).toEqual(detail.input);
+    expect(get).toHaveBeenCalledExactlyOnceWith(archiveKey(ids[0]!));
+  });
+
+  it("deduplicates simultaneous inbound deliveries and redelivery after archival", async () => {
+    const fixture = createGraphHarness();
+    const engine = await initializedEngine(fixture);
+    const graphId = "dedup";
+    await engine.saveDefinition(linearDefinition({ id: graphId, triggerKind: "incoming_message", triggerConfig: { channelId: "test" } }));
+    const delivery = {
+      id: crypto.randomUUID(), channelId: "test", text: "hello", metadata: {},
+      receivedAt: new Date().toISOString(),
+    };
+    await Promise.all([engine.handleInboundMessage(delivery), engine.handleInboundMessage(delivery)]);
+    await fixture.flush();
+    await engine.dispose();
+
+    const restarted = createGraphHarness(fixture.storedValues);
+    const restored = await initializedEngine(restarted);
+    await restored.handleInboundMessage(delivery);
+    await restarted.flush();
+    const { instances } = await restored.listInstances({ graphId });
+    expect(instances).toHaveLength(1);
+    expect(instances[0]?.status).toBe("completed");
+  });
+
+  it("recovers a pending close and announcement before archiving and skips both on the next boot", async () => {
+    const fixture = createGraphHarness();
+    const engine = await initializedEngine(fixture);
+    const graphId = "pending-close";
+    await engine.saveDefinition(linearDefinition({ id: graphId }));
+    const save = fixture.context.store.transaction;
+    vi.spyOn(fixture.context.store, "transaction").mockImplementation(async (ops) => {
+      await save(ops);
+      if (ops.some((op) => op.type === "set" && isJsonObject(op.value) && op.value.pendingClose)) {
+        throw new Error("Interrupted after durable checkpoint");
+      }
+    });
+    const id = await engine.launch({
+      graphId, sessionId: crypto.randomUUID(), security: GRAPH_LAUNCH_SECURITY,
+    });
+    await fixture.flush();
+    await engine.dispose();
+    const activeKey = `instances/${id}`;
+    expect(storedObject(fixture.storedValues, activeKey).pendingClose).toMatchObject({
+      outcome: "completed",
+    });
+    expect((await executionFor("graph-instance", id)).lifecycle.state).toBe("open");
+
+    const restarted = createGraphHarness(fixture.storedValues);
+    const append = vi.fn();
+    restarted.handleCommand(chatAppend.id, append);
+    const restored = await initializedEngine(restarted);
+    await restarted.flush();
+    expect((await executionFor("graph-instance", id)).lifecycle.state).toBe("closed");
+    expect(append).toHaveBeenCalledOnce();
+    expect(restarted.storedValues.has(activeKey)).toBe(false);
+    expect(storedObject(restarted.storedValues, archiveKey(id)).terminalAnnounced).toBe(true);
+    await restored.dispose();
+
+    const again = createGraphHarness(restarted.storedValues);
+    again.handleCommand(chatAppend.id, append);
+    bindExecution.mockClear();
+    await initializedEngine(again);
+    await again.flush();
+    expect(bindExecution).not.toHaveBeenCalled();
+    expect(append).toHaveBeenCalledOnce();
+  });
+
   it("completes a manual fixture and preserves versioned definition snapshots", async () => {
     const fixture = createGraphHarness();
     const engine = await initializedEngine(fixture);
@@ -374,7 +510,7 @@ describe("GraphEngine", () => {
     });
     await fixture.flush();
 
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       id: instanceId,
       graphId: definition.id,
       definitionVersion: "1.0.0",
@@ -445,6 +581,59 @@ describe("GraphEngine", () => {
     );
   });
 
+  it("commits a scheduled run and its next deadline together, even when shutting down mid-launch", async () => {
+    const fixture = createGraphHarness();
+    let now = Date.parse("2026-01-01T00:00:00Z");
+    const engine = new GraphEngine(fixture.context, () => now);
+    engines.push(engine);
+    await engine.initialize();
+    const graphId = "scheduled-checkpoint";
+    const timer = `trigger:${graphId}`;
+    const cursor = `trigger-schedules/${graphId}`;
+    await engine.saveDefinition(linearDefinition({
+      id: graphId, triggerKind: "schedule", triggerConfig: { everyMs: 1000 },
+    }));
+    now += 1000;
+    const at = new Date(now).toISOString();
+    const next = new Date(now + 1000).toISOString();
+    expect(fixture.scheduledTasks.get(timer)?.runAt).toBe(at);
+    const committed = deferred<void>();
+    const release = deferred<void>();
+    const save = fixture.context.store.transaction;
+    const write = vi.spyOn(fixture.context.store, "transaction").mockImplementation(async (ops) => {
+      await save(ops);
+      if (ops.some((op) => op.key.startsWith("instances/"))) {
+        committed.resolve();
+        await release.promise;
+      }
+    });
+    const fired = fixture.runScheduled(timer);
+    await committed.promise;
+    expect(write).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ type: "set", key: cursor, value: expect.objectContaining({ nextRunAt: next }) }),
+      expect.objectContaining({ type: "set", key: expect.stringMatching(/^instances\//) }),
+    ]));
+    await engine.dispose();
+    release.resolve();
+    await fired;
+    expect(fixture.scheduledTasks.size).toBe(0);
+
+    const restored = createGraphHarness(fixture.storedValues);
+    const restarted = new GraphEngine(restored.context, () => now);
+    engines.push(restarted);
+    await restarted.initialize();
+    await restored.flush();
+    expect(restored.scheduledTasks.get(timer)?.runAt).toBe(next);
+    const { instances } = await restarted.listInstances({ graphId });
+    expect(instances).toHaveLength(1);
+    expect(await restarted.getInstance(instances[0]!.id)).toMatchObject({
+      status: "completed", input: { scheduledAt: at },
+    });
+    await restarted.deleteDefinition(graphId);
+    expect(restored.storedValues.has(cursor)).toBe(false);
+    expect(restored.scheduledTasks.size).toBe(0);
+  });
+
   it("suspends a delay at its persisted deadline and resumes from the scheduler", async () => {
     const fixture = createGraphHarness();
     const engine = await initializedEngine(fixture);
@@ -462,7 +651,7 @@ describe("GraphEngine", () => {
     });
     await fixture.flush();
 
-    const waiting = engine.getInstance(instanceId)!;
+    const waiting = (await engine.getInstance(instanceId))!;
     const scheduleId = `delay:${instanceId}:work`;
     const scheduled = fixture.scheduledTasks.get(scheduleId);
     expect(waiting.status).toBe("waiting");
@@ -470,7 +659,7 @@ describe("GraphEngine", () => {
 
     await fixture.runScheduled(scheduleId);
 
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       nodeStates: expect.arrayContaining([
         expect.objectContaining({
@@ -508,7 +697,7 @@ describe("GraphEngine", () => {
     });
     await vi.waitFor(() => expect(feedbackHandler).toHaveBeenCalledOnce());
 
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "waiting",
     });
     expect(feedbackHandler).toHaveBeenCalledWith(
@@ -529,7 +718,7 @@ describe("GraphEngine", () => {
     });
     await fixture.flush();
 
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       output: { accepted: true },
     });
@@ -551,7 +740,7 @@ describe("GraphEngine", () => {
     });
     await fixture.flush();
 
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "failed",
       error: expect.stringMatching(/unavailable/i),
     });
@@ -616,7 +805,7 @@ describe("GraphEngine", () => {
         disposed: true,
       }),
     ]);
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       output: { invoked: true },
     });
@@ -660,7 +849,7 @@ describe("GraphEngine", () => {
       },
       expect.any(AbortSignal),
     );
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       output: {
         content: "model response",
@@ -789,7 +978,7 @@ describe("GraphEngine", () => {
       content: "released result",
       replayed: true,
     });
-    expect(restoredEngine.getInstance(instanceId)).toMatchObject({
+    expect(await restoredEngine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       output: {
         content: "released result",
@@ -873,13 +1062,13 @@ describe("GraphEngine", () => {
     await expect(conflict.value).rejects.toThrow(
       /reused with a different request/i,
     );
-    expect(restoredEngine.getInstance(instanceId)).toMatchObject({
+    expect(await restoredEngine.getInstance(instanceId)).toMatchObject({
       status: "failed",
       error: expect.stringMatching(/reused with a different request/i),
     });
   });
 
-  it("does not replay a running prompt migrated without a model journal", async () => {
+  it("rejects a pre-v2 running prompt with diagnostics and no side effects", async () => {
     const pending =
       deferred<Awaited<ReturnType<PluginModels["complete"]>>>();
     const fixture = createGraphHarness();
@@ -915,13 +1104,17 @@ describe("GraphEngine", () => {
 
     resetSecurityRuntime();
     const restored = createGraphHarness(fixture.storedValues);
+    const warning = vi.spyOn(restored.context.logger, "warn");
     const restoredEngine = await initializedEngine(restored);
 
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining(instanceId),
+      { error: expect.stringContaining("Unsupported graph instance version 1") },
+    );
     expect(restored.modelsComplete).not.toHaveBeenCalled();
-    expect(restoredEngine.getInstance(instanceId)).toMatchObject({
-      status: "failed",
-      error: expect.stringMatching(/indeterminate result/i),
-    });
+    expect(bindExecution).not.toHaveBeenCalled();
+    expect(await restoredEngine.getInstance(instanceId)).toBeNull();
+    expect(storedObject(restored.storedValues, `instances/${instanceId}`).version).toBe(1);
   });
 
   it("does not apply graph retry policy to an indeterminate model call", async () => {
@@ -966,7 +1159,7 @@ describe("GraphEngine", () => {
     await fixture.flush();
 
     expect(fixture.modelsComplete).toHaveBeenCalledOnce();
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "failed",
       error: expect.stringMatching(/indeterminate/i),
     });
@@ -1017,7 +1210,7 @@ describe("GraphEngine", () => {
       : "";
     await fixture.finishLoop(runId, "done");
     await fixture.flush();
-    expect(engine.getInstance(instanceId)?.status).toBe("completed");
+    expect((await engine.getInstance(instanceId))?.status).toBe("completed");
   });
 
   it("recovers an indeterminate agent whose child already closed", async () => {
@@ -1054,7 +1247,7 @@ describe("GraphEngine", () => {
 
     const restored = createGraphHarness(fixture.storedValues);
     const restoredEngine = await initializedEngine(restored);
-    expect(restoredEngine.getInstance(instanceId)).toMatchObject({
+    expect(await restoredEngine.getInstance(instanceId)).toMatchObject({
       status: "failed",
       error: expect.stringMatching(/indeterminate result/i),
     });
@@ -1090,7 +1283,7 @@ describe("GraphEngine", () => {
     releaseStart.resolve(undefined);
     await fixture.flush();
 
-    expect(engine.getInstance(instanceId)?.status).toBe("cancelled");
+    expect((await engine.getInstance(instanceId))?.status).toBe("cancelled");
     const child = await fixture.executionFor(
       "graph-agent",
       `${instanceId}/work/1`,
@@ -1202,7 +1395,7 @@ describe("GraphEngine", () => {
       security: GRAPH_LAUNCH_SECURITY,
     });
     await fixture.flush();
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "failed",
       error: expect.stringMatching(/variables\.result must be string/i),
     });
@@ -1252,7 +1445,7 @@ describe("GraphEngine", () => {
     const restored = createGraphHarness(fixture.storedValues);
     const restoredEngine = await initializedEngine(restored);
 
-    expect(restoredEngine.getInstance(instanceId)).toMatchObject({
+    expect(await restoredEngine.getInstance(instanceId)).toMatchObject({
       status: "failed",
       error: expect.stringMatching(/indeterminate result/i),
     });
@@ -1298,7 +1491,7 @@ describe("GraphEngine", () => {
     });
     const restoredEngine = await initializedEngine(restored);
 
-    expect(restoredEngine.getInstance(instanceId)?.status).toBe("failed");
+    expect((await restoredEngine.getInstance(instanceId))?.status).toBe("failed");
     expect(execute).toHaveBeenCalledOnce();
   });
 
@@ -1368,8 +1561,8 @@ describe("GraphEngine", () => {
       graphId: definition.id,
       security: GRAPH_LAUNCH_SECURITY,
     });
-    await vi.waitFor(() =>
-      expect(engine.getInstance(instanceId)).toMatchObject({
+    await vi.waitFor(async () =>
+      expect(await engine.getInstance(instanceId)).toMatchObject({
         status: "waiting",
         variables: { progressed: true },
         nodeStates: expect.arrayContaining([
@@ -1386,7 +1579,7 @@ describe("GraphEngine", () => {
       answer: { kind: "confirm", confirmed: true },
     });
     await fixture.flush();
-    expect(engine.getInstance(instanceId)?.status).toBe("completed");
+    expect((await engine.getInstance(instanceId))?.status).toBe("completed");
   });
 
   it("keeps a failed run terminal when a slower sibling completes", async () => {
@@ -1436,15 +1629,15 @@ describe("GraphEngine", () => {
       graphId: definition.id,
       security: GRAPH_LAUNCH_SECURITY,
     });
-    await vi.waitFor(() =>
-      expect(engine.getInstance(instanceId)?.status).toBe("failed"),
+    await vi.waitFor(async () =>
+      expect((await engine.getInstance(instanceId))?.status).toBe("failed"),
     );
     expect(slowSignal?.aborted).toBe(true);
 
     finishSlow();
     await fixture.flush();
 
-    expect(engine.getInstance(instanceId)?.status).toBe("failed");
+    expect((await engine.getInstance(instanceId))?.status).toBe("failed");
   });
 
   it("evaluates for_each collection expressions for every item", async () => {
@@ -1476,7 +1669,7 @@ describe("GraphEngine", () => {
     });
     await fixture.flush();
 
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       variables: {
         item: "three",
@@ -1514,7 +1707,7 @@ describe("GraphEngine", () => {
     });
     await fixture.flush();
 
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       output: "FROM A CHILD PLUGIN",
     });
@@ -1549,13 +1742,13 @@ describe("GraphEngine", () => {
     await fire({ value: "launched" });
     await fixture.flush();
 
-    expect(engine.listInstances(definition.id)).toEqual([
-      expect.objectContaining({
-        trigger: "custom_trigger",
-        status: "completed",
-        output: { value: "launched" },
-      }),
+    const { instances } = await engine.listInstances({ graphId: definition.id });
+    expect(instances).toEqual([
+      expect.objectContaining({ trigger: "custom_trigger", status: "completed" }),
     ]);
+    expect(await engine.getInstance(instances[0]!.id)).toMatchObject({
+      output: { value: "launched" },
+    });
   });
 
   it("keeps a saved graph usable when its custom trigger cannot subscribe", async () => {
@@ -1585,7 +1778,7 @@ describe("GraphEngine", () => {
       security: GRAPH_LAUNCH_SECURITY,
     });
     await fixture.flush();
-    expect(engine.getInstance(instanceId)?.status).toBe("completed");
+    expect((await engine.getInstance(instanceId))?.status).toBe("completed");
   });
 
   it("isolates stored definitions whose contribution is unavailable", async () => {
@@ -1707,12 +1900,11 @@ describe("GraphEngine", () => {
     expect(() => validateGraphDefinition(cyclic)).toThrow(/contains a cycle/i);
   });
 
-  it("rewrites the legacy graph engine id on validate", () => {
-    const rewritten = validateGraphDefinition({
+  it("rejects unsupported graph engine ids without rewriting them", () => {
+    expect(() => validateGraphDefinition({
       ...linearDefinition({ id: "legacy-engine" }),
       engineId: "borg.graphs.hivemind-v1",
-    });
-    expect(rewritten.engineId).toBe(GRAPH_ENGINE_ID);
+    })).toThrow(/unavailable engine borg.graphs.hivemind-v1/);
   });
 
   it("executes an onError goto target that has no incoming edges", async () => {
@@ -1769,7 +1961,7 @@ describe("GraphEngine", () => {
       security: GRAPH_LAUNCH_SECURITY,
     });
     await fixture.flush();
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       output: "rescued",
     });
@@ -1828,7 +2020,7 @@ describe("GraphEngine", () => {
       security: GRAPH_LAUNCH_SECURITY,
     });
     await fixture.flush();
-    expect(engine.getInstance(instanceId)).toMatchObject({
+    expect(await engine.getInstance(instanceId)).toMatchObject({
       status: "completed",
       output: "rescued-on-path",
     });

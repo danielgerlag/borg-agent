@@ -45,6 +45,7 @@ import {
   ScannerRegistry,
   satisfiesBorgEngine,
   SecretFacade,
+  SkillService,
   StoreFacade,
   ToolService,
   TrustAuthorizer,
@@ -242,6 +243,103 @@ function createSource(id: string, engine = "^0.1.0"): PluginSource {
       }),
   };
 }
+
+function gate() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  return { wait, release };
+}
+
+describe.each([false, true])("concurrent lifecycle (isolated = %s)", (isolated) => {
+  const id = "test.toggle";
+  async function prepare(defer: "load" | "activate") {
+    const runtime = await createEnablementManager(isolated ? [] : [id]);
+    const entered = gate();
+    const resume = gate();
+    const disposed = gate();
+    const aborted = vi.fn();
+    const dispose = vi.fn(disposed.release);
+    const activated = vi.fn();
+    const manifest = createSource(id).manifest as BorgPluginManifest;
+    let loads = 0;
+    const source: PluginSource = {
+      manifest,
+      ...(isolated && { isolation: { grantedPermissions: [] } }),
+      async loadMain() {
+        const instance = ++loads;
+        if (instance === 1 && defer === "load") {
+          entered.release();
+          await resume.wait;
+        }
+        return definePlugin({
+          ...manifest,
+          async activate(ctx) {
+            activated(instance);
+            ctx.bus.handle(ping, () => ({ echoed: String(instance) }));
+            if (instance === 1) {
+              ctx.signal.addEventListener("abort", aborted);
+              entered.release();
+              await resume.wait;
+              return { dispose };
+            }
+          },
+        });
+      },
+    };
+    await runtime.manager.activateAll([source]);
+    const enabling = runtime.manager.setEnabled(id, true);
+    await entered.wait;
+    return { ...runtime, enabling, resume, disposed, dispose, activated, aborted };
+  }
+
+  it("disables without waiting for loadMain and never calls the stale definition", async () => {
+    const { manager, enabling, resume, activated, config } = await prepare("load");
+    await manager.setEnabled(id, false);
+    resume.release();
+    await enabling;
+    expect(activated).not.toHaveBeenCalled();
+    expect(manager.listCatalog()[0]).toMatchObject({ status: "disabled", enabled: false });
+    expect(await config.get(PLUGIN_ENABLEMENT_NAMESPACE)).toEqual(isolated ? {} : { [id]: false });
+  });
+
+  it("aborts activation, disposes late results once and never publishes staged commands", async () => {
+    const { manager, enabling, resume, aborted, disposed, dispose, bus } = await prepare("activate");
+    await manager.setEnabled(id, false);
+    expect(aborted).toHaveBeenCalledOnce();
+    expect(bus.provides(ping)).toBe(false);
+    resume.release();
+    await Promise.all([enabling, disposed.wait]);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(manager.isActive(id)).toBe(false);
+    expect(bus.provides(ping)).toBe(false);
+  });
+
+  it("a late activation cannot overwrite the next instance or its preferences", async () => {
+    const { manager, enabling, resume, disposed, dispose, bus, config } = await prepare("activate");
+    const disabling = manager.setEnabled(id, false);
+    const reenabled = manager.setEnabled(id, true);
+    await Promise.all([enabling, disabling, reenabled]);
+    resume.release();
+    await disposed.wait;
+    expect(await bus.invoke(ping, { value: "ok" })).toEqual({ echoed: "2" });
+    expect(manager.getActivePluginIds()).toEqual([id]);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(await config.get(PLUGIN_ENABLEMENT_NAMESPACE)).toEqual(isolated ? {} : { [id]: true });
+    await manager.deactivateAll();
+  });
+
+  it("shutdown cancels an activation and invalidates a queued enable", async () => {
+    const { manager, resume, enabling, disposed, dispose, aborted, bus } = await prepare("activate");
+    const queued = manager.setEnabled(id, true);
+    await manager.deactivateAll();
+    resume.release();
+    await Promise.all([enabling, queued, disposed.wait]);
+    expect(manager.getActivePluginIds()).toEqual([]);
+    expect(bus.provides(ping)).toBe(false);
+    expect(aborted).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+});
 
 describe("PluginManager", () => {
   it("exposes only core services and reports incompatible capability versions at activation", async () => {
@@ -522,6 +620,72 @@ describe("PluginManager", () => {
     await expect(bus.invoke(ping, { value: "owner" })).resolves.toEqual({
       echoed: "owner",
     });
+  });
+
+  it("checks each method against effective grants and revokes cached handles", async () => {
+    const persistence = new PersistenceRegistry();
+    persistence.registerConfigStore("test.config", new MemoryConfigStore());
+    const skills = new SkillService(new StoreFacade(persistence));
+    await skills.initialize();
+    const manager = new PluginManager(new CommandEventBus(), "0.1.0", { skills });
+    const changed = defineEvent({ id: "test.changed", payload: z.object({}) });
+    const manifest = {
+      id: "test.scoped",
+      version: "0.1.0",
+      engines: { borg: "^0.1.0" },
+      main: "test.scoped/main",
+      permissions: ["personas.read", "personas.write"],
+      contributes: { events: [changed.id] },
+    };
+    const contexts: PluginContext[] = [];
+    const source = {
+      manifest,
+      isolation: { grantedPermissions: ["personas.read"] },
+      loadMain: async () => definePlugin({
+        ...manifest,
+        activate(context) { contexts.push(context); },
+      }),
+    };
+    await manager.activate(source);
+    const original = contexts[0]!;
+    const handle = original.capability("borg.skills", "^1");
+    expect(handle.list()).toEqual([]);
+    expect(() => handle.archive("test.skill")).toThrow(/was not granted permission personas.write/);
+    expect(manager.hasPermission(manifest.id, "personas.write")).toBe(false);
+    expect(manager.listCatalog()[0]?.isolation).toEqual({
+      declaredPermissions: manifest.permissions,
+      grantedPermissions: ["personas.read"],
+    });
+    await manager.deactivate(manifest.id);
+    expect(() => handle.list()).toThrow(/no longer active/);
+    expect(() => original.capability("borg.skills", "^1")).toThrow(/no longer active/);
+    await manager.activate(source);
+    expect(() => original.bus.emit(changed, {})).toThrow(/outside its active lifecycle/);
+    await contexts[1]!.bus.emit(changed, {});
+    await manager.deactivate(manifest.id);
+  });
+
+  it("rolls back an earlier registration when another fails during commit", async () => {
+    const bus = new CommandEventBus();
+    const manager = new PluginManager(bus, "0.1.0");
+    const manifest = createSource("test.partial").manifest as BorgPluginManifest;
+    const register = vi.spyOn(bus, "handle");
+    await expect(manager.activate({
+      manifest,
+      loadMain: async () => definePlugin({
+        ...manifest,
+        activate(context) {
+          context.bus.handle(ping, ({ value }) => ({ echoed: value }));
+          context.bus.handle(ping, ({ value }) => ({ echoed: value }));
+          expect(register).not.toHaveBeenCalled();
+        },
+      }),
+    })).rejects.toThrow(/already handled/);
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(bus.provides(ping)).toBe(false);
+    await manager.activate(createSource("test.replacement"));
+    await expect(bus.invoke(ping, { value: "ok" })).resolves.toEqual({ echoed: "ok" });
+    await manager.deactivateAll();
   });
 
   it("does not publish a command when activation later fails", async () => {

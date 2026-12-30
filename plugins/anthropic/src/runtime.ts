@@ -1,4 +1,4 @@
-import { textContent } from "@borg/model-adapters";
+import { textContent, ModelStreamBudget, type SseFrame } from "@borg/model-adapters";
 import {
   z,
   UnsupportedModelInputError,
@@ -7,6 +7,7 @@ import {
   type ModelCompletionRequest,
   type ModelCompletionResult,
   type ModelMessage,
+  type ModelReasoningBlock,
   type ModelToolCall,
   type ProviderDispatchPermit,
   type ProviderEgress,
@@ -306,6 +307,10 @@ function convertMessage(
   if (message.role === "assistant") {
     const content: Record<string, unknown>[] = [];
     for (const block of message.reasoning ?? []) {
+      if ("data" in block) {
+        content.push({ type: "redacted_thinking", data: block.data });
+        continue;
+      }
       if (!block.signature) throw new UnsupportedModelInputError("reasoning");
       content.push({ type: "thinking", thinking: block.text, signature: block.signature });
     }
@@ -385,11 +390,11 @@ export interface AnthropicProviderOptions {
   getApiKey(): Promise<string | undefined>;
 }
 
-interface ToolBlockState {
-  readonly id: string;
-  readonly name: string;
-  json: string;
-}
+type BlockState =
+  | { type: "thinking"; text: string; signature: string }
+  | { type: "redacted_thinking"; data: string }
+  | { type: "text" }
+  | { type: "tool_use"; id: string; name: string; json: string };
 
 export class AnthropicProvider implements LlmProviderContribution {
   readonly id = ANTHROPIC_PROVIDER_ID;
@@ -459,6 +464,7 @@ export class AnthropicProvider implements LlmProviderContribution {
     try {
       return await this.#readStream(
         response.body,
+        new ModelStreamBudget(permit),
         tools,
         request.modelId,
         combined,
@@ -516,6 +522,7 @@ export class AnthropicProvider implements LlmProviderContribution {
 
   async #readStream(
     body: ReadableStream<Uint8Array>,
+    budget: ModelStreamBudget,
     tools: WireToolMap,
     modelId: string,
     signal: AbortSignal,
@@ -524,9 +531,6 @@ export class AnthropicProvider implements LlmProviderContribution {
       | ((usage: ModelCompletionResult["usage"]) => void | Promise<void>)
       | undefined,
   ): Promise<ModelCompletionResult> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     let text = "";
     let usageParts: AnthropicUsageParts = {
       inputTokens: 0,
@@ -534,10 +538,11 @@ export class AnthropicProvider implements LlmProviderContribution {
       cachedInputTokens: 0,
       cacheWriteTokens: 0,
     };
-    const toolBlocks = new Map<number, ToolBlockState>();
+    let active: BlockState | undefined;
+    let nextIndex = 0;
+    let pastReasoning = false;
     const finishedTools: ModelToolCall[] = [];
-    const thinking = new Map<number, { text: string; signature: string }>();
-    const reasoning: { text: string; signature: string }[] = [];
+    const reasoning: ModelReasoningBlock[] = [];
     let completed = false;
 
     const publishUsage = async (): Promise<void> => {
@@ -555,24 +560,9 @@ export class AnthropicProvider implements LlmProviderContribution {
       });
     };
 
-    try {
-      while (!completed) {
-        signal.throwIfAborted();
-        const { done, value } = await reader.read();
-        if (done) {
-          buffer += decoder.decode();
-          await parseSseFrames(buffer, handleEvent);
-          break;
-        }
-        buffer += decoder.decode(value, { stream: true });
-        const frames = splitSseBuffer(buffer);
-        buffer = frames.rest;
-        for (const frame of frames.frames) {
-          await handleEvent(frame);
-        }
-      }
-    } finally {
-      reader.releaseLock();
+    for await (const frame of budget.frames(body, signal)) {
+      await handleEvent(frame);
+      if (completed) break;
     }
 
     if (!completed) {
@@ -624,79 +614,71 @@ export class AnthropicProvider implements LlmProviderContribution {
         return;
       }
       if (type === "content_block_start") {
-        const index = asIndex(payload.index);
-        const block =
-          payload.content_block && typeof payload.content_block === "object"
-            ? (payload.content_block as Record<string, unknown>)
-            : {};
-        if (block.type === "thinking") {
-          thinking.set(index, {
-            text: typeof block.thinking === "string" ? block.thinking : "",
-            signature: typeof block.signature === "string" ? block.signature : "",
-          });
-        }
-        if (block.type === "tool_use") {
+        if (active || payload.index !== nextIndex) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+        budget.part();
+        const block = payload.content_block as Record<string, unknown> | undefined;
+        // The model contract represents reasoning first, followed by text and tools.
+        // Reject unrepresentable order instead of changing a signed turn on replay.
+        if (block?.type === "redacted_thinking") {
+          if (pastReasoning || typeof block.data !== "string" || !block.data) {
+            throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+          }
+          active = { type: "redacted_thinking", data: budget.take(block.data) };
+        } else if (block?.type === "thinking") {
+          if (pastReasoning || typeof block.thinking !== "string" ||
+              (block.signature !== undefined && typeof block.signature !== "string")) {
+            throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+          }
+          active = { type: "thinking", text: budget.take(block.thinking), signature: budget.take(block.signature ?? "") };
+        } else if (block?.type === "tool_use") {
           if (typeof block.id !== "string" || typeof block.name !== "string") {
             throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
           }
-          toolBlocks.set(index, {
-            id: block.id,
-            name: tools.resolve(block.name),
-            json: "",
-          });
+          pastReasoning = true;
+          active = { type: "tool_use", id: budget.take(block.id), name: budget.take(tools.resolve(block.name)), json: "" };
+        } else if (block?.type === "text" && typeof block.text === "string" && !finishedTools.length) {
+          pastReasoning = true;
+          active = { type: "text" };
+          if (block.text) {
+            text += budget.take(block.text);
+            await onToken?.(block.text);
+          }
+        } else {
+          throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         }
         return;
       }
       if (type === "content_block_delta") {
-        const index = asIndex(payload.index);
-        const delta =
-          payload.delta && typeof payload.delta === "object"
-            ? (payload.delta as Record<string, unknown>)
-            : {};
-        if (delta.type === "thinking_delta" || delta.type === "signature_delta") {
-          const block = thinking.get(index);
-          const chunk = delta.type === "thinking_delta" ? delta.thinking : delta.signature;
-          if (!block || typeof chunk !== "string") throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
-          if (delta.type === "thinking_delta") block.text += chunk;
-          else block.signature += chunk;
-          return;
-        }
-        if (delta.type === "text_delta" && typeof delta.text === "string") {
-          if (delta.text.length > 0) {
-            text += delta.text;
-            if (onToken) {
-              await onToken(delta.text);
-            }
+        if (!active || payload.index !== nextIndex) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+        const delta = payload.delta as Record<string, unknown> | undefined;
+        if (active.type === "thinking" && delta?.type === "thinking_delta" && typeof delta.thinking === "string") {
+          active.text += budget.take(delta.thinking);
+        } else if (active.type === "thinking" && delta?.type === "signature_delta" && typeof delta.signature === "string") {
+          active.signature += budget.take(delta.signature);
+        } else if (active.type === "text" && delta?.type === "text_delta" && typeof delta.text === "string") {
+          if (delta.text) {
+            text += budget.take(delta.text);
+            await onToken?.(delta.text);
           }
-        }
-        if (
-          delta.type === "input_json_delta" &&
-          typeof delta.partial_json === "string"
-        ) {
-          const block = toolBlocks.get(index);
-          if (block) {
-            block.json += delta.partial_json;
-          }
+        } else if (active.type === "tool_use" && delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
+          active.json += budget.take(delta.partial_json);
+        } else {
+          throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         }
         return;
       }
       if (type === "content_block_stop") {
-        const index = asIndex(payload.index);
-        const thought = thinking.get(index);
-        if (thought) {
-          if (!thought.signature) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
-          reasoning.push(thought);
-          thinking.delete(index);
+        if (!active || payload.index !== nextIndex) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+        if (active.type === "thinking") {
+          if (!active.signature) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+          reasoning.push({ text: active.text, signature: active.signature });
+        } else if (active.type === "redacted_thinking") {
+          reasoning.push(active);
+        } else if (active.type === "tool_use") {
+          finishedTools.push({ id: active.id, name: active.name, input: parseToolInput(active.json) });
         }
-        const block = toolBlocks.get(index);
-        if (block) {
-          finishedTools.push({
-            id: block.id,
-            name: block.name,
-            input: parseToolInput(block.json),
-          });
-          toolBlocks.delete(index);
-        }
+        active = undefined;
+        nextIndex++;
         return;
       }
       if (type === "message_delta") {
@@ -705,69 +687,13 @@ export class AnthropicProvider implements LlmProviderContribution {
         return;
       }
       if (type === "message_stop") {
-        if (toolBlocks.size > 0 || thinking.size > 0) {
+        if (active) {
           throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         }
         completed = true;
       }
     }
   }
-}
-
-interface SseFrame {
-  readonly event: string;
-  readonly data: string;
-}
-
-function splitSseBuffer(buffer: string): {
-  readonly frames: readonly SseFrame[];
-  readonly rest: string;
-} {
-  const frames: SseFrame[] = [];
-  let rest = buffer;
-  while (true) {
-    const separator = rest.search(/\r?\n\r?\n/);
-    if (separator < 0) {
-      break;
-    }
-    const raw = rest.slice(0, separator);
-    const match = rest.slice(separator).match(/^\r?\n\r?\n/);
-    rest = rest.slice(separator + (match?.[0].length ?? 2));
-    const frame = parseSseFrame(raw);
-    if (frame) {
-      frames.push(frame);
-    }
-  }
-  return { frames, rest };
-}
-
-async function parseSseFrames(
-  buffer: string,
-  handle: (frame: SseFrame) => void | Promise<void>,
-): Promise<void> {
-  const { frames, rest } = splitSseBuffer(`${buffer}\n\n`);
-  if (rest.trim().length > 0 && frames.length === 0) {
-    throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
-  }
-  for (const frame of frames) {
-    await handle(frame);
-  }
-}
-
-function parseSseFrame(raw: string): SseFrame | undefined {
-  let event = "message";
-  const data: string[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (line.startsWith("event:")) {
-      event = line.slice(6).trim();
-    } else if (line.startsWith("data:")) {
-      data.push(line.slice(5).trimStart());
-    }
-  }
-  if (data.length === 0) {
-    return undefined;
-  }
-  return { event, data: data.join("\n") };
 }
 
 function mergeUsage(
@@ -807,10 +733,6 @@ function asNonnegativeInteger(value: unknown): number {
     : 0;
 }
 
-function asIndex(value: unknown): number {
-  return typeof value === "number" && Number.isInteger(value) ? value : -1;
-}
-
 function isAbortError(error: unknown): boolean {
   return (
     (error instanceof Error && error.name === "AbortError") ||
@@ -819,5 +741,5 @@ function isAbortError(error: unknown): boolean {
 }
 
 async function discardBody(response: Response): Promise<void> {
-  await response.arrayBuffer().catch(() => undefined);
+  await response.body?.cancel().catch(() => undefined);
 }

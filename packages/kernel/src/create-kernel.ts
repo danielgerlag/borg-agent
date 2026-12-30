@@ -14,7 +14,7 @@ import { ExecutionSecurityService } from "./execution-security";
 import { InteractionService } from "./interaction-service";
 import { LoopManager } from "./loop-manager";
 import { MemoryFacade } from "./memory-facade";
-import { DurableModelCallJournal, ModelGateway } from "./model-gateway";
+import { DurableModelCallJournal, ModelGateway, type ModelGatewayOptions } from "./model-gateway";
 import {
   NotificationService,
   type OsNotificationHandler,
@@ -56,6 +56,7 @@ export interface KernelHost {
 }
 
 export interface CreateKernelOptions {
+  readonly modelLimits?: Omit<ModelGatewayOptions, "fallbackPreferences">;
   readonly plugins: readonly PluginSource[];
   /** When set, only these plugins activate. Order follows `plugins`. */
   readonly distribution?: Distribution;
@@ -268,6 +269,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     scanners,
     authorizer,
     options: {
+      ...options.modelLimits,
       fallbackPreferences,
     },
   });

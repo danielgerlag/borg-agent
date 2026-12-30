@@ -3,6 +3,8 @@ import {
   graphsAssist,
   graphsListCatalog,
   graphsListInstances,
+  graphsGetInstance,
+  type GraphSummary,
   graphsSaveDefinition,
   type GraphDefinition,
   type GraphInstance,
@@ -73,7 +75,7 @@ describe("borg.graphs plugin", () => {
     await fixture.flush();
 
     const listed = await fixture.invokeCommand<{
-      instances: GraphInstance[];
+      instances: GraphSummary[];
     }>(graphsListInstances, { graphId: definition.id });
     const catalog = await fixture.invokeCommand<{
       tools: { id: string; description: string; inputSchema: unknown }[];
@@ -89,7 +91,12 @@ describe("borg.graphs plugin", () => {
     expect("graphs.ask").toMatch(/^[a-z0-9]+(?:[.-][a-z0-9-]+)+$/);
 
     expect(listed.instances).toHaveLength(1);
-    expect(listed.instances[0]).toMatchObject({
+    expect(listed.instances[0]).not.toHaveProperty("input");
+    const { instance } = await fixture.invokeCommand<{ instance: GraphInstance }>(
+      graphsGetInstance,
+      { instanceId: listed.instances[0]!.id },
+    );
+    expect(instance).toMatchObject({
       graphId: definition.id,
       trigger: "incoming_message",
       status: "completed",

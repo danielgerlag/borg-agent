@@ -463,15 +463,15 @@ output: { instanceId: string }
 
 // borg.graphs.listRunning
 input: { sessionId?: string }
-output: {
-  instances: Array<{
-    instanceId: string;
-    graphId: string;
-    sessionId?: string;
-    status: "running" | "paused" | "waiting";
-    startedAt: string;
-  }>;
-}
+output: { instances: GraphSummary[] }
+
+// borg.graphs.listInstances
+input: { graphId?: string, cursor?: string, limit?: number }
+output: { instances: GraphSummary[], nextCursor?: string }
+
+// borg.graphs.getInstance
+input: { instanceId: string }
+output: { instance: GraphInstance | null }
 
 // borg.chat.append
 input: {
@@ -625,7 +625,7 @@ interface Persona {
   allowedTools: string[];        // exact IDs/globs, "*" means all
   mcpServers: McpServerConfig[];
   loopStrategy: string; // host or plugin strategy id
-  toolExecutionMode: "sequential-partial" | "sequential-full" | "parallel";
+  toolExecutionMode: "sequential-partial";
   skillIds: string[];
   contextMapStrategy?: "general" | "code" | "advanced";
   avatar?: string;               // emoji or short mark
@@ -899,6 +899,12 @@ Logical persisted collections are:
 
 The plugin uses transactional `ctx.store` checkpoints. The kernel does not know this schema.
 
+### Run history and retention
+
+Graph history and inbound deduplication keys are retained indefinitely by default. Deleting a definition leaves past runs intact. Each checkpoint writes the run and compact global and per-graph summaries atomically. After execution closure and any required chat announcement, the plugin moves the full record to the archive in the same transaction that removes its recovery entry. Startup reads current definitions and recoverable runs, including outstanding closes and announcements.
+
+`borg.graphs.listInstances` returns 25 summaries by default (1–100 per page). Pass `nextCursor` back as `cursor` with the same graph filter. Pages follow descending creation time, then ascending run ID. Changes to status cannot move a run between pages. `borg.graphs.listRunning` lists all live summaries independently of history pagination. Fetch input, output, errors and step checkpoints with `borg.graphs.getInstance` or the `graphs.inspect` tool. SQLite reads only the indexed key range requested and applies the limit before JSON decoding.
+
 ### Executor
 
 The custom executor:
@@ -914,6 +920,10 @@ The custom executor:
 9. resolves graph output and publishes terminal events.
 
 Long-running instances are detached from the command that launches them through the kernel-owned `PluginRuntime`; this prevents an expired command capability from being reused by later graph steps while still tying cancellation and shutdown to the owning plugin. Delay and recurring-trigger deadlines use owner-scoped `SchedulerCore` registrations. The plugin persists each deadline before registration and recreates it during activation, so hiding the window has no effect and process restart resumes from the checkpoint.
+
+Graph recovery accepts version 2 instance records with a matching definition snapshot. It reports unsupported versions and leaves the stored records untouched. The recovery planner rejects uncertain tool, agent and non-replay-safe contributed operations before starting any sibling. A prompt resumes with the same attempt key so the model journal can return its recorded outcome or block an indeterminate call.
+
+The trigger scheduler persists the next deadline in the same transaction as a scheduled launch. A restart coalesces missed intervals into one immediate tick. Replacing a definition, deleting it or shutting down cancels the old subscription and prevents outstanding callbacks from rearming it.
 
 Base Slice 5 triggers are manual, schedule, and incoming message. Base tasks are call tool, invoke agent, delay, set variable, invoke prompt, and feedback gate. Control nodes are branch, for-each, and end.
 

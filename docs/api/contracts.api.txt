@@ -710,10 +710,13 @@ export declare const modelContentPartSchema: z.ZodReadonly<z.ZodDiscriminatedUni
     text: z.ZodString;
 }, z.core.$strict>], "type">>;
 export type ModelContentPart = z.infer<typeof modelContentPartSchema>;
-export declare const modelReasoningBlockSchema: z.ZodReadonly<z.ZodObject<{
+export declare const modelReasoningBlockSchema: z.ZodReadonly<z.ZodUnion<readonly [z.ZodObject<{
     text: z.ZodString;
     signature: z.ZodOptional<z.ZodString>;
-}, z.core.$strict>>;
+}, z.core.$strict>, z.ZodObject<{
+    type: z.ZodLiteral<"redacted_thinking">;
+    data: z.ZodString;
+}, z.core.$strict>]>>;
 export type ModelReasoningBlock = z.infer<typeof modelReasoningBlockSchema>;
 export declare const modelGenerationSettingsSchema: z.ZodReadonly<z.ZodObject<{
     temperature: z.ZodOptional<z.ZodNumber>;
@@ -746,10 +749,13 @@ export declare const modelMessageSchema: z.ZodReadonly<z.ZodObject<{
         mediaType: z.ZodLiteral<"text/plain">;
         text: z.ZodString;
     }, z.core.$strict>], "type">>>>]>;
-    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodUnion<readonly [z.ZodObject<{
         text: z.ZodString;
         signature: z.ZodOptional<z.ZodString>;
-    }, z.core.$strict>>>>>;
+    }, z.core.$strict>, z.ZodObject<{
+        type: z.ZodLiteral<"redacted_thinking">;
+        data: z.ZodString;
+    }, z.core.$strict>]>>>>>;
     toolCallId: z.ZodOptional<z.ZodString>;
     toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
         id: z.ZodString;
@@ -775,10 +781,13 @@ export declare const modelUsageSchema: z.ZodReadonly<z.ZodObject<{
 export type ModelUsage = z.infer<typeof modelUsageSchema>;
 export declare const modelCompletionResultSchema: z.ZodReadonly<z.ZodObject<{
     content: z.ZodOptional<z.ZodString>;
-    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodUnion<readonly [z.ZodObject<{
         text: z.ZodString;
         signature: z.ZodOptional<z.ZodString>;
-    }, z.core.$strict>>>>>;
+    }, z.core.$strict>, z.ZodObject<{
+        type: z.ZodLiteral<"redacted_thinking">;
+        data: z.ZodString;
+    }, z.core.$strict>]>>>>>;
     toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
         id: z.ZodString;
         name: z.ZodString;
@@ -828,10 +837,13 @@ export declare const modelCompletionRequestSchema: z.ZodReadonly<z.ZodObject<{
             mediaType: z.ZodLiteral<"text/plain">;
             text: z.ZodString;
         }, z.core.$strict>], "type">>>>]>;
-        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodUnion<readonly [z.ZodObject<{
             text: z.ZodString;
             signature: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>>>>>;
+        }, z.core.$strict>, z.ZodObject<{
+            type: z.ZodLiteral<"redacted_thinking">;
+            data: z.ZodString;
+        }, z.core.$strict>]>>>>>;
         toolCallId: z.ZodOptional<z.ZodString>;
         toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
             id: z.ZodString;
@@ -884,10 +896,13 @@ export declare const modelGatewayRequestSchema: z.ZodReadonly<z.ZodObject<{
             mediaType: z.ZodLiteral<"text/plain">;
             text: z.ZodString;
         }, z.core.$strict>], "type">>>>]>;
-        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodUnion<readonly [z.ZodObject<{
             text: z.ZodString;
             signature: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>>>>>;
+        }, z.core.$strict>, z.ZodObject<{
+            type: z.ZodLiteral<"redacted_thinking">;
+            data: z.ZodString;
+        }, z.core.$strict>]>>>>>;
         toolCallId: z.ZodOptional<z.ZodString>;
         toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
             id: z.ZodString;
@@ -906,10 +921,13 @@ export declare const releasedModelCompletionSchema: z.ZodReadonly<z.ZodObject<{
     providerId: z.ZodString;
     modelId: z.ZodString;
     content: z.ZodOptional<z.ZodString>;
-    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodUnion<readonly [z.ZodObject<{
         text: z.ZodString;
         signature: z.ZodOptional<z.ZodString>;
-    }, z.core.$strict>>>>>;
+    }, z.core.$strict>, z.ZodObject<{
+        type: z.ZodLiteral<"redacted_thinking">;
+        data: z.ZodString;
+    }, z.core.$strict>]>>>>>;
     toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
         id: z.ZodString;
         name: z.ZodString;
@@ -1478,11 +1496,7 @@ export declare const personaSchema: z.ZodObject<{
         headerSecretRefs: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
     }, z.core.$strict>], "transport">>>;
     loopStrategy: z.ZodDefault<z.ZodString>;
-    toolExecutionMode: z.ZodDefault<z.ZodEnum<{
-        parallel: "parallel";
-        "sequential-full": "sequential-full";
-        "sequential-partial": "sequential-partial";
-    }>>;
+    toolExecutionMode: z.ZodDefault<z.ZodLiteral<"sequential-partial">>;
     skillIds: z.ZodDefault<z.ZodArray<z.ZodString>>;
     contextMapStrategy: z.ZodOptional<z.ZodEnum<{
         advanced: "advanced";

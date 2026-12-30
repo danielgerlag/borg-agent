@@ -1,4 +1,4 @@
-import { chatCompletionsRequest } from "@borg/model-adapters";
+import { chatCompletionsRequest, readBoundedJson } from "@borg/model-adapters";
 import { react } from "@borg/plugin-loop-strategies/service";
 import { CostLedger } from "@borg/plugin-usage/service";
 import { PersonaService } from "@borg/plugin-personas/service";
@@ -33,6 +33,7 @@ import {
   type ModelCompletionRequest,
   type ModelCompletionResult,
   type StoreEntry,
+  type StorePage,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
@@ -59,9 +60,13 @@ class MemoryConfigStore implements ConfigStoreProvider {
   async listStore(
     namespace: string,
     prefix: string,
+    page?: StorePage,
   ): Promise<readonly StoreEntry[]> {
     return [...(this.values.get(namespace) ?? new Map()).entries()]
-      .filter(([storeKey]) => storeKey.startsWith(prefix))
+      .filter(([key]) => key.startsWith(prefix) &&
+        (page?.after === undefined || Buffer.compare(Buffer.from(key), Buffer.from(page.after)) > 0))
+      .sort(([left], [right]) => Buffer.compare(Buffer.from(left), Buffer.from(right)))
+      .slice(0, page?.limit)
       .map(([storeKey, value]) => ({ key: storeKey, value }));
   }
 
@@ -177,9 +182,10 @@ function openaiCompatProvider(spec: RemoteRunSpec): LlmProviderContribution {
         },
       );
       if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         throw new Error(`Model HTTP ${response.status}`);
       }
-      return completionFromChatResponse(await response.json());
+      return completionFromChatResponse(await readBoundedJson(response, permit.maxOutputBytes));
     },
   };
 }

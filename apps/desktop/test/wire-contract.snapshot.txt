@@ -62,8 +62,8 @@ command borg.graphs.launch timeout=- input=af1c1813c2bc58be output=28d48badaac4a
 command borg.graphs.listCatalog timeout=- input=b989db56556fc123 output=db27dac1854880b6
 command borg.graphs.listContributions timeout=- input=b989db56556fc123 output=3774630bad4092cd
 command borg.graphs.listDefinitions timeout=- input=b989db56556fc123 output=9065f247d3125bbf
-command borg.graphs.listInstances timeout=- input=f6d91cbe68492a2e output=1c948c1aaff3c480
-command borg.graphs.listRunning timeout=- input=34b60c83be78ffdd output=1c948c1aaff3c480
+command borg.graphs.listInstances timeout=- input=a5b1927538354ffa output=0ee7850f90ebbc1a
+command borg.graphs.listRunning timeout=- input=34b60c83be78ffdd output=15752b84cd74a159
 command borg.graphs.saveDefinition timeout=- input=4af8973c41b94e2f output=4af8973c41b94e2f
 command borg.hello.getStatus timeout=- input=b989db56556fc123 output=6f7c4ca5008ba605
 command borg.mcp.getStatus timeout=- input=a0c3d13ef72fb8c2 output=b78f38c1e24ca3bf
@@ -204,6 +204,8 @@ schema graphInstanceSchema a2b46d3b699f977e
 schema graphInstanceStatusSchema def97156fe505081
 schema graphNodeSchema e6f6b035f55ac2a7
 schema graphNodeStateSchema b46b31c6191c1d5f
+schema graphPageSchema a5b1927538354ffa
+schema graphSummarySchema 86bca29d439f8e6b
 schema graphToolCatalogEntrySchema 7ddb74b6524745cf
 schema graphTriggerKindSchema db6b690c4362d2bb
 schema graphValueMapSchema c350b68516a9b884
@@ -228,16 +230,16 @@ schema mcpServerConfigSchema bc16656f6e102b4c
 schema mcpServerIdSchema 044fca3cfee9272f
 schema mcpServerSnapshotSchema b78f38c1e24ca3bf
 schema mcpServerStatusSchema 1e22a54a18e235cd
-schema modelCompletionRequestSchema 5a5c4b5781109762
-schema modelCompletionResultSchema 39c39a20f57fce45
+schema modelCompletionRequestSchema 4520d4548fdc2b86
+schema modelCompletionResultSchema 964897dceaf195cd
 schema modelContentPartSchema e44c5e603fbd007b
 schema modelDescriptorSchema f5db2ccc9be271ff
-schema modelGatewayRequestSchema 3f82a747f9e95474
+schema modelGatewayRequestSchema 3079b8afc9388453
 schema modelGenerationSettingsSchema 90a5950e37339234
-schema modelMessageSchema 28775395de373bf7
+schema modelMessageSchema 398cc31889edfd47
 schema modelOperationKeySchema 3b25c555fb2b97c6
 schema modelOperationPrefixSchema f9432793de58a6fa
-schema modelReasoningBlockSchema 326d89e8b73bae20
+schema modelReasoningBlockSchema 2b03f1349ac359c8
 schema modelToolCallSchema f17698c4a6d5bfdd
 schema modelToolDefinitionSchema 79c197d595a94a56
 schema modelUsageSchema f9d95812dc6a2dd6
@@ -246,13 +248,13 @@ schema openaiStatusSchema 5a3db377ed1e308e
 schema openrouterStatusSchema 5a3db377ed1e308e
 schema pendingInteractionSchema ca741f471b214cd0
 schema personaIdSchema 895ffc985db4dcfc
-schema personaSchema a1a7017c02ffab19
+schema personaSchema c815bd38f913f952
 schema promptScanActionSchema 3e286171050bfea1
 schema promptScanFindingSchema 489eba4436e2cbea
 schema promptScanStageSchema 8f8576ce6ff6bfb9
 schema provenanceSeedSchema 04805cf002ff97c2
 schema providerEgressSchema d6b41d6eb3272aca
-schema releasedModelCompletionSchema bb7d97ec8bf3dc7a
+schema releasedModelCompletionSchema fdd42b97c725a7ee
 schema remoteRunSpecSchema 81cd4dcacb1985c6
 schema remoteRunStatusDocumentSchema 6bbe1bae5d9a1579
 schema remoteRunStatusSchema 3b0cf5eb0bf909e0

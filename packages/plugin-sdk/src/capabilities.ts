@@ -25,6 +25,7 @@ import type {
   Disposable,
   JsonValue,
   StoreEntry,
+  StorePage,
   StoreTransactionOperation,
 } from "./index";
 
@@ -32,7 +33,7 @@ export interface ConfigStoreProvider {
   readConfig(namespace: string): Promise<unknown | undefined>;
   writeConfig(namespace: string, value: JsonValue): Promise<void>;
   getStore(namespace: string, key: string): Promise<JsonValue | undefined>;
-  listStore(namespace: string, prefix: string): Promise<readonly StoreEntry[]>;
+  listStore(namespace: string, prefix: string, page?: StorePage): Promise<readonly StoreEntry[]>;
   applyStoreTransaction(
     namespace: string,
     operations: readonly StoreTransactionOperation[],

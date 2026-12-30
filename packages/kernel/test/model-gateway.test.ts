@@ -3,6 +3,7 @@ import type { DataClassification } from "@borg-agent/contracts";
 import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import type { JsonValue, StoreEntry, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
 import { describe, expect, it, vi } from "vitest";
+import { ModelStreamBudget } from "../../model-adapters/src/stream";
 import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
 import { executionIdSchema } from "../src/execution-security";
 import {
@@ -10,6 +11,7 @@ import {
   IndeterminateModelCallError,
   ModelGateway,
   type ModelGatewayExecutionPort,
+  type ModelGatewayOptions,
   ModelInputDeniedError,
   ModelOperationConflictError,
   ModelOutputDeniedError,
@@ -129,6 +131,7 @@ interface SecurityState {
 }
 
 interface HarnessOptions {
+  readonly gatewayOptions?: ModelGatewayOptions;
   readonly backend?: MemoryConfigStore;
   readonly security?: SecurityState;
   readonly closed?: boolean;
@@ -384,6 +387,7 @@ function createHarness(options: HarnessOptions = {}) {
   const costs = options.costs ?? new CostLedger();
   const gateway = new ModelGateway({
     journal,
+    options: options.gatewayOptions ?? {},
     executions: { summary: snapshot, observe, commitIfCurrent },
     scanners: { scan },
     authorizer: { authorize },
@@ -449,6 +453,110 @@ async function waitForAbort(signal: AbortSignal): Promise<never> {
     );
   });
 }
+
+describe("ModelGateway resource limits", () => {
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1.5])("rejects an invalid budget of %s", (limit) => {
+    expect(() => createHarness({ gatewayOptions: { maxRequestBytes: limit } })).toThrow(RangeError);
+    expect(() => createHarness({ gatewayOptions: { maxHeldOutputParts: limit } })).toThrow(RangeError);
+  });
+
+  it("accepts the exact UTF-8 and part limits and ignores unselected options", async () => {
+    const messages = [
+      { role: "user", content: [{ type: "text", text: '🦉 "quoted"\n\t\u0000\\' }] },
+      { role: "assistant", content: "ok", reasoning: [{ type: "redacted_thinking", data: "opaque" }] },
+    ];
+    const tools = [{ id: "tools.test", description: "Tool", inputSchema: { type: "object" } }];
+    const providerOptions = { [PROVIDER_ID]: { seed: 7, flags: [true] } };
+    const body = { messages, tools, providerOptions, modelId: MODEL_ID };
+    const maxRequestBytes = Buffer.byteLength(JSON.stringify(body));
+    const request = {
+      ...modelRequest(), ...body,
+      providerOptions: { ...providerOptions, "other.id": { large: "ignored".repeat(1000) } },
+    };
+    const harness = createHarness({ gatewayOptions: { maxRequestBytes, maxRequestParts: 6 } });
+    const complete = vi.fn(successfulProvider());
+    registerProvider(harness.gateway, complete);
+    await expect(harness.gateway.complete(PRINCIPAL, request, new AbortController().signal))
+      .resolves.toMatchObject({ replayed: false });
+    expect(complete.mock.calls[0]?.[0]).toEqual(body);
+
+    for (const gatewayOptions of [{ maxRequestBytes: maxRequestBytes - 1 }, { maxRequestParts: 5 }]) {
+      const smaller = createHarness({ gatewayOptions });
+      registerProvider(smaller.gateway, complete);
+      await expect(smaller.gateway.complete(PRINCIPAL, request, new AbortController().signal))
+        .rejects.toThrow("Model request exceeds its byte or part limit");
+      expect(smaller.scan).not.toHaveBeenCalled();
+    }
+    expect(complete).toHaveBeenCalledOnce();
+  });
+
+  it("rejects large mixed payloads before scanning, preparing or dispatching", async () => {
+    const harness = createHarness({ gatewayOptions: { maxRequestBytes: 2048, maxRequestParts: 16 } });
+    const complete = vi.fn(successfulProvider());
+    const prepare = vi.spyOn(harness.journal, "prepare");
+    registerProvider(harness.gateway, complete);
+    const secret = "sensitive".repeat(250);
+    for (const change of [
+      { messages: [{ role: "user", content: Array.from({ length: 16 }, () => ({ type: "text", text: "x" })) }] },
+      { messages: [{ role: "user", content: "🦉".repeat(512) }] },
+      { messages: [{ role: "user", content: Array.from({ length: 2 }, () => ({
+        type: "image", mediaType: "image/png", data: "YQAA".repeat(256),
+      })) }] },
+      { messages: [{ role: "assistant", content: "", reasoning: [{ type: "redacted_thinking", data: secret }] }] },
+      { messages: [{ role: "assistant", content: "", reasoning: [{ text: "ok", signature: secret }] }] },
+      { messages: [{ role: "assistant", content: "", toolCalls: [{ id: "a", name: "t", input: { secret } }] }] },
+      { tools: [{ id: "t", description: "T", inputSchema: { nested: [secret] } }] },
+      { providerOptions: { [PROVIDER_ID]: { nested: { secret } } } },
+    ]) {
+      const error = await rejectionOf(harness.gateway.complete(
+        PRINCIPAL, { ...modelRequest(), ...change }, new AbortController().signal,
+      ));
+      expect(error).toEqual(new Error("Model request exceeds its byte or part limit"));
+      expect(ownErrorSnapshot(error as Error)).not.toContain("sensitive");
+    }
+    expect(prepare).not.toHaveBeenCalled();
+    expect(harness.scan).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("journals a streaming limit failure after dispatch and retains partial usage once", async () => {
+    const harness = createHarness({ gatewayOptions: { maxHeldOutputBytes: 8, maxHeldOutputParts: 2 } });
+    const usage = vi.fn();
+    harness.gateway.subscribeUsage(usage);
+    const complete = vi.fn<ProviderComplete>(async (_request, permit, _signal, _token, onUsage) => {
+      await permit.commit();
+      await onUsage?.(USAGE);
+      const budget = new ModelStreamBudget(permit);
+      budget.take("secret");
+      budget.take("🦉");
+      return providerResult();
+    });
+    registerProvider(harness.gateway, complete);
+    const signal = new AbortController().signal;
+    await expect(harness.gateway.complete(PRINCIPAL, modelRequest(), signal)).rejects.toThrow(ModelProviderFailedError);
+    expect(complete.mock.calls[0]?.[1]).toMatchObject({ maxOutputBytes: 8, maxOutputParts: 2 });
+    await expect(harness.journal.load(EXECUTION_ID, OPERATION_KEY)).resolves.toMatchObject({
+      phase: "failed", errorCode: "provider_failed", usage: USAGE,
+    });
+    expect(durableSnapshot(harness.backend)).not.toContain("secret");
+    await expect(harness.gateway.complete(PRINCIPAL, modelRequest(), signal)).rejects.toThrow(/already failed/);
+    expect(complete).toHaveBeenCalledOnce();
+    expect(usage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(USAGE));
+  });
+
+  it("bounds final tool calls even if the provider ignores the permit limits", async () => {
+    const harness = createHarness({ gatewayOptions: { maxHeldOutputParts: 1 } });
+    registerProvider(harness.gateway, async (_request, permit) => {
+      await permit.commit();
+      return { toolCalls: ["a", "b"].map((id) => ({ id, name: "t", input: {} })), usage: USAGE };
+    });
+    await expect(harness.gateway.complete(PRINCIPAL, modelRequest(), new AbortController().signal))
+      .rejects.toThrow(/hold limit/);
+    await expect(harness.journal.load(EXECUTION_ID, OPERATION_KEY)).resolves.toMatchObject({
+      phase: "failed", errorCode: "output_too_large", usage: USAGE,
+    });
+  });
+});
 
 describe("ModelGateway provider boundary", () => {
   it("requires coherent explicit egress metadata for provider registration", () => {
@@ -601,12 +709,18 @@ describe("ModelGateway provider boundary", () => {
           { type: "text", text: "tion" },
           { type: "file", filename: "report.txt", mediaType: "text/plain", text: "report text" },
         ] },
-        { role: "assistant", content: "answer", reasoning: [{ text: "prior thinking", signature: "input-signature" }] },
+        { role: "assistant", content: "answer", reasoning: [
+          { text: "prior thinking", signature: "input-signature" },
+          { type: "redacted_thinking", data: "opaque-input" },
+        ] },
       ],
       generation: { temperature: 0, maxTokens: 50 },
       providerOptions: { [PROVIDER_ID]: options, "other.id": { private: "unrelated" } },
     } as const;
-    const reasoning = [{ text: "signed thinking", signature: "output-signature" }];
+    const reasoning = [
+      { text: "signed thinking", signature: "output-signature" },
+      { type: "redacted_thinking", data: "opaque-output" },
+    ] as const;
     const complete = vi.fn(async (_request: ProviderCompletionRequest, permit: ProviderDispatchPermit) => {
       await permit.commit();
       return { ...providerResult("answer"), reasoning };
@@ -626,6 +740,8 @@ describe("ModelGateway provider boundary", () => {
     }
     expect(input).not.toContain("unrelated");
     expect(input).not.toContain("YQ==");
+    expect(input).not.toContain("opaque-input");
+    expect(harness.scan.mock.calls[1]?.[0].text).not.toContain("opaque-output");
     expect(harness.scan.mock.calls[1]?.[0].text).toContain("signed thinking");
     expect(harness.scan.mock.calls[1]?.[0].text).toContain("output-signature");
     expect(harness.authorize.mock.calls.map(([call]) => call.payloadClassification)).toEqual(["internal", "internal"]);
@@ -634,6 +750,10 @@ describe("ModelGateway provider boundary", () => {
     expect(onApprovedToken.mock.calls).toEqual([["answer"], ["answer"]]);
     for (const changed of [
       { generation: { temperature: 1 } },
+      { messages: [request.messages[0], {
+        ...request.messages[1],
+        reasoning: [request.messages[1].reasoning[0], { type: "redacted_thinking", data: "changed" }],
+      }] },
       { providerOptions: { [PROVIDER_ID]: { prompt: "changed" } } },
       { messages: [{ role: "user", content: [{ type: "image", mediaType: "image/png", data: "Yg==" }] }] },
     ] as const) {
@@ -641,6 +761,18 @@ describe("ModelGateway provider boundary", () => {
         .rejects.toThrow(ModelOperationConflictError);
     }
     expect(complete).toHaveBeenCalledOnce();
+  });
+
+  it("counts opaque reasoning against the output hold limit", async () => {
+    const harness = createHarness({ gatewayOptions: { maxHeldOutputBytes: 128 } });
+    registerProvider(harness.gateway, async (_request, permit) => {
+      await permit.commit();
+      return { ...providerResult("ok"), reasoning: [{ type: "redacted_thinking", data: "opaque".repeat(32) }] };
+    });
+    await expect(harness.gateway.complete(PRINCIPAL, modelRequest(), new AbortController().signal))
+      .rejects.toThrow(/hold limit/);
+    expect(durableSnapshot(harness.backend)).not.toContain("opaque");
+    expect(harness.scan).toHaveBeenCalledOnce();
   });
 
   it("blocks marked file text before dispatch and marked reasoning before delivery", async () => {

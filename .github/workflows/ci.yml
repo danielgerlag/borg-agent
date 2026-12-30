@@ -59,6 +59,8 @@ jobs:
         run: npx --yes pnpm@12.0.0 typecheck
       - name: Test standalone starter against published packages
         run: npx --yes pnpm@12.0.0 test:starter
+      - name: Test the candidate starter against local tarballs
+        run: npx --yes pnpm@12.0.0 test:candidate
       - name: Unit tests
         run: npx --yes pnpm@12.0.0 test
       - name: Electron tests

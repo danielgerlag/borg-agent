@@ -8,6 +8,7 @@ import {
   type PluginBus,
   type PluginContext,
   type StoreEntry,
+  type StorePage,
   type StoreTransactionOperation,
   type ToolContribution,
 } from "@borg-agent/plugin-sdk";
@@ -339,9 +340,12 @@ export function createGraphHarness(
       delete: async (key: string) => {
         storedValues.delete(key);
       },
-      list: async (prefix = ""): Promise<readonly StoreEntry[]> =>
+      list: async (prefix = "", page?: StorePage): Promise<readonly StoreEntry[]> =>
         [...storedValues.entries()]
-          .filter(([key]) => key.startsWith(prefix))
+          .filter(([key]) => key.startsWith(prefix) &&
+            (page?.after === undefined || Buffer.compare(Buffer.from(key), Buffer.from(page.after)) > 0))
+          .sort(([left], [right]) => Buffer.compare(Buffer.from(left), Buffer.from(right)))
+          .slice(0, page?.limit)
           .map(([key, value]) => ({ key, value: clone(value) })),
       transaction: async (
         operations: readonly StoreTransactionOperation[],

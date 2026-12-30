@@ -1,25 +1,18 @@
-import type { BusEnvelope } from "@borg-agent/contracts";
+import type { BusEnvelope, CostSummary, LoopEvent, PendingInteraction } from "@borg-agent/contracts";
+import type { KernelNotification } from "@borg-agent/kernel";
+import type {
+  BootstrapSnapshot,
+  IpcResult,
+  KernelArgs,
+  KernelMethod,
+  KernelReply,
+} from "../ipc-contract";
 import {
   contextBridge,
   ipcRenderer,
   webUtils,
   type IpcRendererEvent,
 } from "electron";
-
-interface IpcSuccess<T> {
-  readonly ok: true;
-  readonly value: T;
-}
-
-interface IpcFailure {
-  readonly ok: false;
-  readonly error: {
-    readonly code: string;
-    readonly message: string;
-  };
-}
-
-type IpcResult<T> = IpcSuccess<T> | IpcFailure;
 
 class BorgBridgeError extends Error {
   readonly code: string;
@@ -31,12 +24,19 @@ class BorgBridgeError extends Error {
   }
 }
 
-async function invokeKernel<T>(channel: string, payload?: unknown): Promise<T> {
-  const result = (await ipcRenderer.invoke(channel, payload)) as IpcResult<T>;
+function unwrap<T>(result: IpcResult<T>): T {
   if (!result.ok) {
     throw new BorgBridgeError(result.error.code, result.error.message);
   }
   return result.value;
+}
+
+async function invokeKernel<M extends KernelMethod>(
+  method: M,
+  args: KernelArgs<NoInfer<M>>,
+): Promise<KernelReply<M>> {
+  const result = await ipcRenderer.invoke("borg:kernel:call", { method, args });
+  return unwrap(result as IpcResult<KernelReply<M>>);
 }
 
 let activeShellCapability: string | undefined;
@@ -53,13 +53,10 @@ function assertShellCapability(capability: string): void {
 
 const bridge = Object.freeze({
   command: Object.freeze({
-    invoke: (id: string, input: unknown): Promise<unknown> =>
-      invokeKernel("borg:command:invoke", { id, input }),
-    provides: (id: string): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "command.provides",
-        args: { id },
-      }),
+    invoke: async (id: string, input: unknown) =>
+      unwrap(await ipcRenderer.invoke("borg:command:invoke", { id, input }) as IpcResult),
+    provides: (id: string) =>
+      invokeKernel("command.provides", { id }),
   }),
   events: Object.freeze({
     subscribe: async (
@@ -89,10 +86,7 @@ const bridge = Object.freeze({
       };
       ipcRenderer.on("borg:event:deliver", wrapped);
       try {
-        subscriptionId = await invokeKernel<string>("borg:kernel:call", {
-          method: "events.subscribe",
-          args: { capability, eventId },
-        });
+        subscriptionId = await invokeKernel("events.subscribe", { capability, eventId });
         for (const delivery of pending) {
           if (
             delivery &&
@@ -116,19 +110,16 @@ const bridge = Object.freeze({
       return () => {
         ipcRenderer.removeListener("borg:event:deliver", wrapped);
         if (subscriptionId) {
-          void invokeKernel("borg:kernel:call", {
-            method: "events.unsubscribe",
-            args: { capability, subscriptionId },
-          }).catch(() => undefined);
+          void invokeKernel("events.unsubscribe", { capability, subscriptionId }).catch(() => undefined);
         }
       };
     },
   }),
   kernel: Object.freeze({
-    bootstrap: async (): Promise<unknown> => {
-      const snapshot = await invokeKernel<{
-        readonly shellCapability?: unknown;
-      }>("borg:kernel:bootstrap");
+    bootstrap: async () => {
+      const snapshot = unwrap(
+        await ipcRenderer.invoke("borg:kernel:bootstrap") as IpcResult<BootstrapSnapshot>,
+      );
       if (typeof snapshot.shellCapability === "string") {
         activeShellCapability = snapshot.shellCapability;
       }
@@ -136,49 +127,31 @@ const bridge = Object.freeze({
     },
   }),
   config: Object.freeze({
-    get: (capability: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "config.get",
-        args: { capability },
-      }),
+    get: (capability: string) =>
+      invokeKernel("config.get", { capability }),
     update: (
       capability: string,
       patch: Readonly<Record<string, unknown>>,
-    ): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "config.update",
-        args: { capability, patch },
-      }),
+    ) =>
+      invokeKernel("config.update", { capability, patch }),
   }),
   secrets: Object.freeze({
-    has: (capability: string, key: string): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "secrets.has",
-        args: { capability, key },
-      }),
-    set: (capability: string, key: string, value: string): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "secrets.set",
-        args: { capability, key, value },
-      }),
-    delete: (capability: string, key: string): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "secrets.delete",
-        args: { capability, key },
-      }),
+    has: (capability: string, key: string) =>
+      invokeKernel("secrets.has", { capability, key }),
+    set: (capability: string, key: string, value: string) =>
+      invokeKernel("secrets.set", { capability, key, value }),
+    delete: (capability: string, key: string) =>
+      invokeKernel("secrets.delete", { capability, key }),
   }),
   notifications: Object.freeze({
-    show: (capability: string, request: unknown): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "notifications.show",
-        args: { capability, request },
-      }),
+    show: (capability: string, request: KernelArgs<"notifications.show">["request"]) =>
+      invokeKernel("notifications.show", { capability, request }),
     subscribe: (
       capability: string,
-      listener: (notification: unknown) => void,
+      listener: (notification: KernelNotification) => void,
     ): (() => void) => {
       assertShellCapability(capability);
-      const wrapped = (_event: IpcRendererEvent, notification: unknown): void => {
+      const wrapped = (_event: IpcRendererEvent, notification: KernelNotification): void => {
         listener(notification);
       };
       ipcRenderer.on("borg:notification", wrapped);
@@ -188,60 +161,42 @@ const bridge = Object.freeze({
     },
   }),
   setup: Object.freeze({
-    complete: (capability: string): Promise<unknown> => {
+    complete: (capability: string) => {
       assertShellCapability(capability);
-      return invokeKernel("borg:kernel:call", {
-        method: "setup.complete",
-        args: { capability },
-      });
+      return invokeKernel("setup.complete", { capability });
     },
   }),
   plugins: Object.freeze({
-    list: (capability: string): Promise<unknown> => {
+    list: (capability: string) => {
       assertShellCapability(capability);
-      return invokeKernel("borg:kernel:call", {
-        method: "plugins.list",
-        args: { capability },
-      });
+      return invokeKernel("plugins.list", { capability });
     },
     setEnabled: (
       capability: string,
       pluginId: string,
       enabled: boolean,
-    ): Promise<unknown> => {
+    ) => {
       assertShellCapability(capability);
-      return invokeKernel("borg:kernel:call", {
-        method: "plugins.setEnabled",
-        args: { capability, pluginId, enabled },
-      });
+      return invokeKernel("plugins.setEnabled", { capability, pluginId, enabled });
     },
   }),
   loops: Object.freeze({
-    start: (capability: string, input: unknown): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "loops.start",
-        args: { capability, input },
-      }),
-    get: (capability: string, runId: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "loops.get",
-        args: { capability, runId },
-      }),
-    list: (capability: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "loops.list",
-        args: { capability },
-      }),
+    start: (capability: string, input: KernelArgs<"loops.start">["input"]) =>
+      invokeKernel("loops.start", { capability, input }),
+    get: (capability: string, runId: string) =>
+      invokeKernel("loops.get", { capability, runId }),
+    list: (capability: string) =>
+      invokeKernel("loops.list", { capability }),
     subscribe: async (
       capability: string,
       runId: string,
-      listener: (event: unknown) => void,
+      listener: (event: LoopEvent) => void,
     ): Promise<(() => void)> => {
       let subscriptionId: string | undefined;
-      const pending: unknown[] = [];
+      const pending: { readonly subscriptionId?: unknown; readonly event: LoopEvent }[] = [];
       const wrapped = (
         _event: IpcRendererEvent,
-        payload: { readonly subscriptionId?: unknown; readonly event?: unknown },
+        payload: { readonly subscriptionId?: unknown; readonly event: LoopEvent },
       ): void => {
         if (subscriptionId === undefined) {
           pending.push(payload);
@@ -251,19 +206,9 @@ const bridge = Object.freeze({
       };
       ipcRenderer.on("borg:loops:event", wrapped);
       try {
-        subscriptionId = await invokeKernel<string>("borg:kernel:call", {
-          method: "loops.subscribe",
-          args: { capability, runId },
-        });
+        subscriptionId = await invokeKernel("loops.subscribe", { capability, runId });
         for (const payload of pending) {
-          if (
-            payload &&
-            typeof payload === "object" &&
-            (payload as { readonly subscriptionId?: unknown }).subscriptionId ===
-              subscriptionId
-          ) {
-            listener((payload as { readonly event?: unknown }).event);
-          }
+          if (payload?.subscriptionId === subscriptionId) listener(payload.event);
         }
       } catch (error) {
         ipcRenderer.removeListener("borg:loops:event", wrapped);
@@ -272,52 +217,34 @@ const bridge = Object.freeze({
       return () => {
         ipcRenderer.removeListener("borg:loops:event", wrapped);
         if (subscriptionId) {
-          void invokeKernel("borg:kernel:call", {
-            method: "loops.unsubscribe",
-            args: { capability, subscriptionId },
-          }).catch(() => undefined);
+          void invokeKernel("loops.unsubscribe", { capability, subscriptionId }).catch(() => undefined);
         }
       };
     },
-    pause: (capability: string, runId: string): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "loops.pause",
-        args: { capability, runId },
-      }),
-    resume: (capability: string, runId: string): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "loops.resume",
-        args: { capability, runId },
-      }),
-    cancel: (capability: string, runId: string): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "loops.cancel",
-        args: { capability, runId },
-      }),
+    pause: (capability: string, runId: string) =>
+      invokeKernel("loops.pause", { capability, runId }),
+    resume: (capability: string, runId: string) =>
+      invokeKernel("loops.resume", { capability, runId }),
+    cancel: (capability: string, runId: string) =>
+      invokeKernel("loops.cancel", { capability, runId }),
   }),
   interactions: Object.freeze({
-    list: (capability: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "interactions.list",
-        args: { capability },
-      }),
+    list: (capability: string) =>
+      invokeKernel("interactions.list", { capability }),
     respond: (
       shellCapability: string,
       interactionId: string,
-      response: unknown,
-    ): Promise<boolean> => {
+      response: KernelArgs<"interactions.respond">["response"],
+    ) => {
       assertShellCapability(shellCapability);
-      return invokeKernel("borg:kernel:call", {
-        method: "interactions.respond",
-        args: { capability: shellCapability, interactionId, response },
-      });
+      return invokeKernel("interactions.respond", { capability: shellCapability, interactionId, response });
     },
     subscribe: (
       shellCapability: string,
-      listener: (pending: unknown) => void,
+      listener: (pending: readonly PendingInteraction[]) => void,
     ): (() => void) => {
       assertShellCapability(shellCapability);
-      const wrapped = (_event: IpcRendererEvent, pending: unknown): void => {
+      const wrapped = (_event: IpcRendererEvent, pending: readonly PendingInteraction[]): void => {
         listener(pending);
       };
       ipcRenderer.on("borg:interactions", wrapped);
@@ -327,99 +254,60 @@ const bridge = Object.freeze({
     },
   }),
   personas: Object.freeze({
-    list: (capability: string, includeArchived = false): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "personas.list",
-        args: { capability, includeArchived },
-      }),
-    get: (capability: string, personaId: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "personas.get",
-        args: { capability, personaId },
-      }),
-    getDefault: (capability: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "personas.getDefault",
-        args: { capability },
-      }),
+    list: (capability: string, includeArchived = false) =>
+      invokeKernel("personas.list", { capability, includeArchived }),
+    get: (capability: string, personaId: string) =>
+      invokeKernel("personas.get", { capability, personaId }),
+    getDefault: (capability: string) =>
+      invokeKernel("personas.getDefault", { capability }),
     setDefault: (
       capability: string,
       personaId: string,
-    ): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "personas.setDefault",
-        args: { capability, personaId },
-      }),
-    create: (capability: string, candidate: unknown): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "personas.create",
-        args: { capability, candidate },
-      }),
+    ) =>
+      invokeKernel("personas.setDefault", { capability, personaId }),
+    create: (capability: string, candidate: unknown) =>
+      invokeKernel("personas.create", { capability, candidate }),
     update: (
       capability: string,
       personaId: string,
       patch: Readonly<Record<string, unknown>>,
-    ): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "personas.update",
-        args: { capability, personaId, patch },
-      }),
+    ) =>
+      invokeKernel("personas.update", { capability, personaId, patch }),
   }),
   skills: Object.freeze({
-    list: (capability: string, includeArchived = false): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "skills.list",
-        args: { capability, includeArchived },
-      }),
-    get: (capability: string, skillId: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "skills.get",
-        args: { capability, skillId },
-      }),
-    create: (capability: string, candidate: unknown): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "skills.create",
-        args: { capability, candidate },
-      }),
+    list: (capability: string, includeArchived = false) =>
+      invokeKernel("skills.list", { capability, includeArchived }),
+    get: (capability: string, skillId: string) =>
+      invokeKernel("skills.get", { capability, skillId }),
+    create: (capability: string, candidate: unknown) =>
+      invokeKernel("skills.create", { capability, candidate }),
     update: (
       capability: string,
       skillId: string,
       patch: Readonly<Record<string, unknown>>,
-    ): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "skills.update",
-        args: { capability, skillId, patch },
-      }),
-    archive: (capability: string, skillId: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "skills.archive",
-        args: { capability, skillId },
-      }),
+    ) =>
+      invokeKernel("skills.update", { capability, skillId, patch }),
+    archive: (capability: string, skillId: string) =>
+      invokeKernel("skills.archive", { capability, skillId }),
   }),
   models: Object.freeze({
-    list: (capability: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "models.list",
-        args: { capability },
-      }),
+    list: (capability: string) =>
+      invokeKernel("models.list", { capability }),
   }),
   cost: Object.freeze({
-    summary: (capability: string): Promise<unknown> =>
-      invokeKernel("borg:kernel:call", {
-        method: "cost.summary",
-        args: { capability },
-      }),
+    summary: (capability: string) =>
+      invokeKernel("cost.summary", { capability }),
     subscribe: async (
       capability: string,
-      listener: (summary: unknown) => void,
+      listener: (summary: CostSummary) => void,
     ): Promise<(() => void)> => {
       let subscriptionId: string | undefined;
-      const pending: unknown[] = [];
+      const pending: { readonly subscriptionId?: unknown; readonly summary: CostSummary }[] = [];
       const wrapped = (
         _event: IpcRendererEvent,
         payload: {
           readonly subscriptionId?: unknown;
-          readonly summary?: unknown;
+          readonly summary: CostSummary;
         },
       ): void => {
         if (subscriptionId === undefined) {
@@ -430,19 +318,9 @@ const bridge = Object.freeze({
       };
       ipcRenderer.on("borg:cost:summary", wrapped);
       try {
-        subscriptionId = await invokeKernel<string>("borg:kernel:call", {
-          method: "cost.subscribe",
-          args: { capability },
-        });
+        subscriptionId = await invokeKernel("cost.subscribe", { capability });
         for (const payload of pending) {
-          if (
-            payload &&
-            typeof payload === "object" &&
-            (payload as { readonly subscriptionId?: unknown }).subscriptionId ===
-              subscriptionId
-          ) {
-            listener((payload as { readonly summary?: unknown }).summary);
-          }
+          if (payload?.subscriptionId === subscriptionId) listener(payload.summary);
         }
       } catch (error) {
         ipcRenderer.removeListener("borg:cost:summary", wrapped);
@@ -451,10 +329,7 @@ const bridge = Object.freeze({
       return () => {
         ipcRenderer.removeListener("borg:cost:summary", wrapped);
         if (subscriptionId) {
-          void invokeKernel("borg:kernel:call", {
-            method: "cost.unsubscribe",
-            args: { capability, subscriptionId },
-          }).catch(() => undefined);
+          void invokeKernel("cost.unsubscribe", { capability, subscriptionId }).catch(() => undefined);
         }
       };
     },
@@ -476,58 +351,39 @@ const bridge = Object.freeze({
       capability: string,
       sessionId: string,
       relativePaths: readonly string[],
-    ): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "files.copyWorkspaceFiles",
-        args: { capability, sessionId, relativePaths },
-      }),
-    readClipboardPaths: (capability: string): Promise<readonly string[]> =>
-      invokeKernel("borg:kernel:call", {
-        method: "files.readClipboardPaths",
-        args: { capability },
-      }),
+    ) =>
+      invokeKernel("files.copyWorkspaceFiles", { capability, sessionId, relativePaths: [...relativePaths] }),
+    readClipboardPaths: (capability: string) =>
+      invokeKernel("files.readClipboardPaths", { capability }),
     openWorkspaceFile: (
       capability: string,
       sessionId: string,
       path: string,
-    ): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "files.openWorkspaceFile",
-        args: { capability, sessionId, path },
-      }),
+    ) =>
+      invokeKernel("files.openWorkspaceFile", { capability, sessionId, path }),
     revealWorkspaceFile: (
       capability: string,
       sessionId: string,
       path: string,
-    ): Promise<boolean> =>
-      invokeKernel("borg:kernel:call", {
-        method: "files.revealWorkspaceFile",
-        args: { capability, sessionId, path },
-      }),
+    ) =>
+      invokeKernel("files.revealWorkspaceFile", { capability, sessionId, path }),
   }),
   window: Object.freeze({
-    hide: (capability: string): Promise<boolean> => {
+    hide: (capability: string) => {
       assertShellCapability(capability);
-      return invokeKernel("borg:kernel:call", {
-        method: "window.hide",
-        args: { capability },
-      });
+      return invokeKernel("window.hide", { capability });
     },
-    show: (capability: string): Promise<boolean> => {
+    show: (capability: string) => {
       assertShellCapability(capability);
-      return invokeKernel("borg:kernel:call", {
-        method: "window.show",
-        args: { capability },
-      });
+      return invokeKernel("window.show", { capability });
     },
-    quit: (capability: string): Promise<boolean> => {
+    quit: (capability: string) => {
       assertShellCapability(capability);
-      return invokeKernel("borg:kernel:call", {
-        method: "window.quit",
-        args: { capability },
-      });
+      return invokeKernel("window.quit", { capability });
     },
   }),
 });
+
+export type BorgRendererBridge = typeof bridge;
 
 contextBridge.exposeInMainWorld("borg", bridge);
