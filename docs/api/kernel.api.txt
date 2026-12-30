@@ -916,7 +916,11 @@ import type { WorkspaceService } from "./workspace-service";
 export type PluginStatus = "discovered" | "incompatible" | "activating" | "active" | "deactivating" | "disabled" | "failed";
 export interface PluginSource {
     readonly manifest: unknown;
-    loadMain(): Promise<PluginDefinition | {
+    /** Set by a trusted process adapter, never read from the plugin manifest. */
+    readonly isolation?: {
+        readonly grantedPermissions: readonly string[];
+    };
+    loadMain(onFailure?: (error: Error) => void): Promise<PluginDefinition | {
         readonly default: PluginDefinition;
     }>;
 }
@@ -933,6 +937,10 @@ export interface PluginCatalogEntry {
     readonly enabled: boolean;
     readonly locked: boolean;
     readonly lockReason?: string;
+    readonly isolation?: {
+        readonly declaredPermissions: readonly string[];
+        readonly grantedPermissions: readonly string[];
+    };
 }
 export interface ActivePluginMetadata {
     readonly id: string;

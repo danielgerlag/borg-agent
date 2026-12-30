@@ -67,6 +67,15 @@ export const PluginsSettings: Component<{
                 <p class="mt-1 font-mono text-xs text-[var(--text-muted)]">
                   {plugin.id}
                 </p>
+                <Show when={plugin.isolation}>
+                  {(isolation) => (
+                    <div class="mt-2 text-xs text-[var(--text-muted)]">
+                      <p>Isolated process · Enable for this session only</p>
+                      <p>Requested permissions — {isolation().declaredPermissions.join(", ") || "none"}</p>
+                      <p>Granted permissions — {isolation().grantedPermissions.join(", ") || "none"}</p>
+                    </div>
+                  )}
+                </Show>
                 <Show when={plugin.locked}>
                   <p class="mt-1 text-xs text-[var(--text-muted)]">
                     {plugin.lockReason}
