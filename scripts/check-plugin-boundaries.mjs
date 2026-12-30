@@ -235,7 +235,11 @@ for (const packageName of ["kernel", "plugin-sdk"]) {
   }
 }
 
-// The kernel surface never depends on a distribution: distributions sit on top.
+// Hosts compose the public packages. Keep the dependency direction one-way.
+function isHostDependency(name) {
+  return name.startsWith("@borg/distribution-") || name === "@borg/host-services";
+}
+
 for (const packageName of ["kernel", "plugin-sdk", "contracts"]) {
   const packageDirectory = path.join(projectRoot, "packages", packageName);
   const manifest = JSON.parse(
@@ -243,18 +247,18 @@ for (const packageName of ["kernel", "plugin-sdk", "contracts"]) {
   );
   for (const field of dependencyFields) {
     for (const dependency of Object.keys(manifest[field] ?? {})) {
-      if (dependency.startsWith("@borg/distribution-")) {
+      if (isHostDependency(dependency)) {
         failures.push(
-          `packages/${packageName}/package.json lists ${dependency} in ${field}; packages/${packageName} must not depend on a distribution`,
+          `packages/${packageName}/package.json lists ${dependency} in ${field}; packages/${packageName} must not depend on a distribution or host services`,
         );
       }
     }
   }
   for (const filename of await sourceFiles(path.join(packageDirectory, "src"))) {
     for (const specifier of importSpecifiers(await readFile(filename, "utf8"))) {
-      if (dependencyName(specifier).startsWith("@borg/distribution-")) {
+      if (isHostDependency(dependencyName(specifier))) {
         failures.push(
-          `${path.relative(projectRoot, filename)} imports ${specifier}; packages/${packageName} must not import a distribution`,
+          `${path.relative(projectRoot, filename)} imports ${specifier}; packages/${packageName} must not import a distribution or host services`,
         );
       }
     }

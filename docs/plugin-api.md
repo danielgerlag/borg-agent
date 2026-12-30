@@ -145,6 +145,10 @@ For a later chat turn or bot attempt, use `bind({ mode: "continuation", previous
 
 All methods require `loops.start`: `start` `get` `list` `pause` `resume` `cancel` `subscribe`.
 
+### `ctx.capability("borg.loopStrategies", "^1")`
+
+`register` needs permission `loops.strategy` and contribution kind `loopStrategy`. The strategy id starts with the plugin id followed by a dot. Only the selected strategy receives hooks. See [loop strategies and context](../packages/kernel/README.md#loop-strategies-and-context).
+
 ### `ctx.interactions`
 
 | Method | Permission |
