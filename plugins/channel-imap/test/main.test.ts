@@ -1,17 +1,10 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { readFile } from "node:fs/promises";
 import { type CommandDefinition } from "@borg-agent/contracts";
 import { imapChannelInject } from "../src/contract";
-import type {
-  ChannelAdapter,
-  ChannelInboundDraft,
-  PluginBus,
-  PluginContext,
-  PluginLogger,
-  PluginRuntime,
-  PluginTls,
-} from "@borg-agent/plugin-sdk";
-import { createTestHarness } from "@borg-agent/plugin-sdk";
+import type { ChannelAdapter, ChannelInboundDraft, PluginRuntime, PluginTls } from "@borg-agent/plugin-sdk/capabilities";
+import type { PluginBus, PluginContext, PluginLogger } from "@borg-agent/plugin-sdk";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import { describe, expect, it, vi } from "vitest";
 import {
   describeImapConfigError,

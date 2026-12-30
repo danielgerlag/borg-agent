@@ -452,7 +452,7 @@ Appears in some manifests and in architecture examples, not as the check on `ctx
 | `defineUiPlugin` | UI descriptor |
 | `defineTool` | Tool contribution |
 | `defineToolProvider` | Dynamic tool catalog |
-| `createTestHarness` | Activate against a fake `PluginContext` |
+| `createTestHarness` and `createFakePluginContext` from `@borg-agent/plugin-sdk/testing` | Activate against a fake `PluginContext` |
 
 Shared UI widgets are `@borg/ui-kit`, not the plugin SDK.
 

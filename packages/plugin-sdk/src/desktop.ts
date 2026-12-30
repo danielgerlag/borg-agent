@@ -3,7 +3,9 @@ import type {
   EmbeddedContentSnapshot, EventDefinition, EventPayload, LoopEvent, LoopRunSnapshot,
   LoopStartInput, ModelDescriptor, PendingInteraction, Persona, Skill,
 } from "@borg-agent/contracts";
-import type { Disposable, NotificationRequest, PluginConfig, PluginSecrets } from "./index";
+import type { Disposable, PluginConfig, PluginSecrets } from "./index";
+
+import type { NotificationRequest } from "./capabilities";
 
 export interface PluginUiLoops {
   start(input: LoopStartInput): Promise<LoopRunSnapshot>;

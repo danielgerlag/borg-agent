@@ -9,7 +9,6 @@ import {
 import {
   CapabilityError,
   checkCapabilityVersion,
-  type PluginCapabilities,
   pluginManifestSchema,
   type BorgPluginManifest,
   type Disposable,
@@ -18,6 +17,7 @@ import {
   type PluginDefinition,
   type PluginLogger,
 } from "@borg-agent/plugin-sdk";
+import type { PluginCapabilities } from "@borg-agent/plugin-sdk/capabilities";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { CommandEventBus } from "./command-event-bus";

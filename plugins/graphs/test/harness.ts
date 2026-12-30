@@ -1,19 +1,21 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import type { LoopEvent, LoopRunSnapshot, LoopStartInput } from "@borg-agent/contracts";
 import type { GraphDefinition } from "../src/contract";
 import {
   z,
   type Disposable,
-  type GraphStepContribution,
-  type GraphTriggerContribution,
   type JsonValue,
   type PluginBus,
   type PluginContext,
-  type PluginExecutions,
   type StoreEntry,
   type StoreTransactionOperation,
   type ToolContribution,
 } from "@borg-agent/plugin-sdk";
+import type {
+  GraphStepContribution,
+  GraphTriggerContribution,
+  PluginExecutions,
+} from "@borg-agent/plugin-sdk/capabilities";
 import { vi } from "vitest";
 import { createSecurityRuntime } from "../../../packages/kernel/test/security-runtime";
 import { GRAPH_ENGINE_ID } from "../src/executor";

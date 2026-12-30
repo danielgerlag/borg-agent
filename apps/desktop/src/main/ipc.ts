@@ -1,4 +1,4 @@
-import type { PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
+import type { PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk/capabilities";
 import {
   CommandInvocationError,
   type CommandEventBus,

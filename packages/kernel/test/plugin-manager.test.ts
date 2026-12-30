@@ -13,17 +13,15 @@ import {
   defineTool,
   defineToolProvider,
   type BorgPluginManifest,
-  type ConfigStoreProvider,
   type JsonValue,
   type LlmProviderContribution,
   type PluginContext,
-  type PluginProcess,
   type ProviderEgress,
-  type SecretStoreProvider,
   type StoreEntry,
   type StoreTransactionOperation,
   z,
 } from "@borg-agent/plugin-sdk";
+import type { ConfigStoreProvider, PluginProcess, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import { describe, expect, it, vi } from "vitest";
 import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
 import { NetworkService } from "../../host-services/src/network-service";

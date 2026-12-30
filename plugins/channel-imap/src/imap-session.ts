@@ -1,8 +1,4 @@
-import type {
-  ChannelInboundDraft,
-  PluginTls,
-  PluginTlsSocket,
-} from "@borg-agent/plugin-sdk";
+import type { ChannelInboundDraft, PluginTls, PluginTlsSocket } from "@borg-agent/plugin-sdk/capabilities";
 import { ImapCodec } from "./imap-codec";
 
 export class ImapSession {

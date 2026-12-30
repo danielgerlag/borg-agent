@@ -1,4 +1,4 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   remoteDestroy,
   remoteGetRun,
@@ -8,16 +8,16 @@ import {
   remoteSubmitRun,
   type RemoteRunSpec,
 } from "@borg-agent/contracts";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import {
-  createTestHarness,
   type JsonValue,
   type PluginBus,
   type PluginContext,
-  type PluginHttp,
   type PluginStore,
   type StoreEntry,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
+import type { PluginHttp } from "@borg-agent/plugin-sdk/capabilities";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";

@@ -1,14 +1,16 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import type {
   ChannelAdapter,
   ChannelInboundDraft,
+  PluginHttp,
+  PluginWebSocketConnection,
+  PluginWebSockets,
+} from "@borg-agent/plugin-sdk/capabilities";
+import type {
   Disposable,
   JsonValue,
   PluginBus,
   PluginContext,
-  PluginHttp,
-  PluginWebSocketConnection,
-  PluginWebSockets,
   StoreEntry,
   StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";

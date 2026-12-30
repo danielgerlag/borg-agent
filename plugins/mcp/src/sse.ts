@@ -1,4 +1,4 @@
-import type { PluginHttp } from "@borg-agent/plugin-sdk";
+import type { PluginHttp } from "@borg-agent/plugin-sdk/capabilities";
 import {
   MAX_JSONRPC_BYTES,
   asJsonRpcMessage,

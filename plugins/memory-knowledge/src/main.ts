@@ -1,10 +1,5 @@
-import {
-  definePlugin,
-  z,
-  type JsonValue,
-  type MemoryQuery,
-  type MemoryRecord,
-} from "@borg-agent/plugin-sdk";
+import { definePlugin, z, type JsonValue } from "@borg-agent/plugin-sdk";
+import type { MemoryQuery, MemoryRecord } from "@borg-agent/plugin-sdk/capabilities";
 
 const RECORD_PREFIX = "records/";
 

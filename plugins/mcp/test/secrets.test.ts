@@ -1,5 +1,5 @@
 import { personaSchema } from "@borg-agent/contracts";
-import { createTestHarness } from "@borg-agent/plugin-sdk";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import mcpPlugin from "../src/main";
 import { createMcpHarness } from "./harness";

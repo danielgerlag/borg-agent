@@ -27,7 +27,6 @@ import path from "node:path";
 import {
   defineTool,
   z,
-  type ConfigStoreProvider,
   type JsonValue,
   type LlmProviderContribution,
   type ModelCompletionRequest,
@@ -35,6 +34,7 @@ import {
   type StoreEntry,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
+import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 
 class MemoryConfigStore implements ConfigStoreProvider {
   readonly configs = new Map<string, JsonValue>();

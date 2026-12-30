@@ -70,7 +70,8 @@ const childBindInputSchema = z.discriminatedUnion("mode", [
   continuationBindInputSchema,
 ]);
 
-export type { ExecutionBindIntent, ParentExecutionGrant } from "@borg-agent/plugin-sdk";
+export type { ExecutionBindIntent } from "@borg-agent/plugin-sdk/capabilities";
+export type { ParentExecutionGrant } from "@borg-agent/plugin-sdk";
 
 export interface ExecutionBinding {
   readonly id: ExecutionId;

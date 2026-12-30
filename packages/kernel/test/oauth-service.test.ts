@@ -1,9 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type {
-  PluginOAuthConnectRequest,
-  SecretStoreProvider,
-} from "@borg-agent/plugin-sdk";
+import type { PluginOAuthConnectRequest, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import { PersistenceRegistry, SecretFacade } from "../src";
 import {
   OAUTH_ACCESS_TOKEN_SKEW_MS,

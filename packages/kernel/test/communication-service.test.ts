@@ -5,6 +5,8 @@ import type {
   ChannelInboundDraft,
   ChannelSendRequest,
   ConfigStoreProvider,
+} from "@borg-agent/plugin-sdk/capabilities";
+import type {
   DataClassification,
   JsonValue,
   StoreEntry,

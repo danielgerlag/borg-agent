@@ -1,9 +1,8 @@
+import type { ConfigStoreProvider, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import type {
-  ConfigStoreProvider,
   Disposable,
   JsonValue,
   PluginDefinition,
-  SecretStoreProvider,
   StoreEntry,
   StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";

@@ -5,7 +5,7 @@ import {
   mcpListServers,
   mcpRefresh,
 } from "../src/contract";
-import { createTestHarness } from "@borg-agent/plugin-sdk";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

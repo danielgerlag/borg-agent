@@ -1,4 +1,4 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   executionIdSchema,
   modelOperationKeySchema,
@@ -22,10 +22,10 @@ import {
   type JsonValue,
   type LlmProviderContribution,
   type PluginContext,
-  type PluginExecutions,
   type PluginModels,
   type ProviderEgress,
 } from "@borg-agent/plugin-sdk";
+import type { PluginExecutions } from "@borg-agent/plugin-sdk/capabilities";
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSecurityRuntime } from "../../../packages/kernel/test/security-runtime";

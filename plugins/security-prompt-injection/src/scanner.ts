@@ -1,8 +1,5 @@
-import type {
-  PromptScanContext,
-  PromptScanFinding,
-  PromptScanStage,
-} from "@borg-agent/plugin-sdk";
+import type { PromptScanContext } from "@borg-agent/plugin-sdk/capabilities";
+import type { PromptScanFinding, PromptScanStage } from "@borg-agent/plugin-sdk";
 
 export const PROMPT_INJECTION_SCANNER_ID = "borg.security.prompt-injection";
 

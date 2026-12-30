@@ -1,11 +1,11 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   openaiConnect,
   openaiDisconnect,
   openaiGetStatus,
 } from "../src/contract";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import {
-  createTestHarness,
   type Disposable,
   type LlmProviderContribution,
   type PluginBus,

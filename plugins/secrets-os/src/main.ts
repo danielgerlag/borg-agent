@@ -1,4 +1,5 @@
-import { definePlugin, type SecretStoreProvider } from "@borg-agent/plugin-sdk";
+import { definePlugin } from "@borg-agent/plugin-sdk";
+import type { SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import { safeStorage } from "electron";
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";

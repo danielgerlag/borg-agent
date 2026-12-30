@@ -178,7 +178,8 @@ const pluginSdkSource = await readFile(
 if (!/request:\s*Omit<ModelGatewayRequest,\s*"tools">/.test(pluginSdkSource)) {
   failures.push("PluginModels.complete must use the secured gateway request");
 }
-if (/record\(record:\s*UsageRecord\)/.test(pluginSdkSource)) {
+const capabilitySource = await readFile(path.join(projectRoot, "packages/plugin-sdk/src/capabilities.ts"), "utf8");
+if (/record\(record:\s*UsageRecord\)/.test(capabilitySource)) {
   failures.push("PluginCost must not expose a usage writer");
 }
 
@@ -281,11 +282,12 @@ for (const distributionDirectory of distributionDirectories) {
       }
       if (
         specifier !== "@borg-agent/kernel" &&
+        specifier !== "@borg-agent/kernel/distribution" &&
         specifier !== "@borg/harness" &&
         specifier !== "zod"
       ) {
         failures.push(
-          `${relative} imports ${specifier}; ${label} may import only @borg-agent/kernel, @borg/harness, zod, and relative files inside that directory`,
+          `${relative} imports ${specifier}; ${label} may import only @borg-agent/kernel, @borg-agent/kernel/distribution, @borg/harness, zod, and relative files inside that directory`,
         );
       }
     }
@@ -388,6 +390,11 @@ for (const entry of await readdir(pluginsDirectory, { withFileTypes: true })) {
     await readFile(path.join(pluginDirectory, "package.json"), "utf8"),
   );
   const contractImports = new Set();
+  if ((packageJson.borg || packageJson.exports?.["./main"]) &&
+      (packageJson.exports?.["./borg.plugin.json"] !== "./borg.plugin.json" ||
+      !(await fileExists(path.join(pluginDirectory, "borg.plugin.json"))))) {
+    failures.push(`${packageJson.name} must export ./borg.plugin.json`);
+  }
   for (const filename of await sourceFiles(path.join(pluginDirectory, "src"))) {
     const source = await readFile(filename, "utf8");
     const relative = path.relative(projectRoot, filename);

@@ -1,4 +1,4 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { personaSchema, type Persona } from "@borg-agent/contracts";
 import type {
   Disposable,

@@ -1,4 +1,4 @@
-import { createTestHarness } from "@borg-agent/plugin-sdk";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import { personaSchema } from "@borg-agent/contracts";
 import { mcpAppDiscovered, mcpAppSnapshotSchema } from "../src/contract";
 import path from "node:path";

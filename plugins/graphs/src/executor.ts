@@ -26,12 +26,11 @@ import {
 import {
   IndeterminateModelCallError,
   type Disposable,
-  type GraphStepContribution,
-  type GraphTriggerContribution,
   type PluginContext,
   type ParentExecutionGrant,
   z,
 } from "@borg-agent/plugin-sdk";
+import type { GraphStepContribution, GraphTriggerContribution } from "@borg-agent/plugin-sdk/capabilities";
 import { createHash, randomUUID } from "node:crypto";
 
 import { GRAPH_ENGINE_ID, resolveGraphEngineId } from "./engine-id";

@@ -11,7 +11,7 @@ import type {
   OAuthLoopbackHost,
   OAuthSessionSnapshot,
   PluginOAuthConnectRequest,
-} from "@borg-agent/plugin-sdk";
+} from "@borg-agent/plugin-sdk/capabilities";
 import type { SecretFacade } from "@borg-agent/kernel";
 
 export const OAUTH_VAULT_NAMESPACE = "system.oauth";

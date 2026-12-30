@@ -1,4 +1,4 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   executionIdSchema,
   modelOperationPrefixSchema,
@@ -24,21 +24,23 @@ import {
   chatSpawnSubAgent,
   embeddedContentRegistered,
 } from "../src/contract";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import {
-  createTestHarness,
   z,
-  type ConfigStoreProvider,
   type Disposable,
   type JsonValue,
-  type MemoryQuery,
-  type MemoryRecord,
-  type MemoryWriteInput,
   type PluginBus,
   type PluginContext,
-  type PluginExecutions,
   type StoreEntry,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
+import type {
+  ConfigStoreProvider,
+  MemoryQuery,
+  MemoryRecord,
+  MemoryWriteInput,
+  PluginExecutions,
+} from "@borg-agent/plugin-sdk/capabilities";
 import { describe, expect, it, vi } from "vitest";
 import { ExecutionSecurityService } from "../../../packages/kernel/src/execution-security";
 import { MemoryFacade } from "../../../packages/kernel/src/memory-facade";

@@ -10,14 +10,8 @@ import {
   discordChannelVerify,
   type DiscordChannelStatus,
 } from "./contract";
-import {
-  definePlugin,
-  type ChannelAdapterReceipt,
-  type ChannelInboundDraft,
-  type ChannelSendRequest,
-  type Disposable,
-  type PluginContext,
-} from "@borg-agent/plugin-sdk";
+import { definePlugin, type Disposable, type PluginContext } from "@borg-agent/plugin-sdk";
+import type { ChannelAdapterReceipt, ChannelInboundDraft, ChannelSendRequest } from "@borg-agent/plugin-sdk/capabilities";
 import {
   defaultDiscordChannelConfig,
   parseDiscordChannelConfig,

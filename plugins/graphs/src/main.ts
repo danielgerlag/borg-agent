@@ -28,12 +28,8 @@ import {
   type AssistQuestion,
   type GraphDefinition,
 } from "./contract";
-import {
-  definePlugin,
-  defineTool,
-  z,
-  type ExecutionBinding,
-} from "@borg-agent/plugin-sdk";
+import { definePlugin, defineTool, z } from "@borg-agent/plugin-sdk";
+import type { ExecutionBinding } from "@borg-agent/plugin-sdk/capabilities";
 import { randomUUID } from "node:crypto";
 import {
   AssistAskGate,

@@ -108,7 +108,7 @@ Permission strings and contribution kinds are checked when a plugin calls the ma
 
 ## Activation and PluginContext
 
-For optional services, request the API during activation, for example `const workspace = context.capability("borg.workspace", "^1")`. Use `workspace.allocate(sessionId)` with the `workspace.manage` permission. The [API reference](plugin-api.md) lists the service IDs and methods. Tests can pass `createFakePluginContext({ pluginId: plugin.id, workspace })` to `createTestHarness` and supply just the services they use.
+For optional services, request the API during activation, for example `const workspace = context.capability("borg.workspace", "^1")`. Use `workspace.allocate(sessionId)` with the `workspace.manage` permission. The [API reference](plugin-api.md) lists the service IDs and methods. Import optional service types from `@borg-agent/plugin-sdk/capabilities` and test helpers from `@borg-agent/plugin-sdk/testing`. Tests can pass `createFakePluginContext({ pluginId: plugin.id, workspace })` to `createTestHarness` and supply just the services they use.
 
 
 `PluginDefinition.activate` receives a `PluginContext` and may return nothing, a `Disposable`, or a promise of either. `deactivate` is optional. A `Disposable` is `{ dispose(): void | Promise<void> }` from `packages/plugin-sdk/src/index.ts`.
@@ -301,7 +301,7 @@ The same file checks other `PluginUiContext` methods before they call the preloa
 
 Plugin tests live in `plugins/<name>/test/*.test.ts`. `vitest.config.mts` includes `plugins/**/test/**/*.test.ts` along with the app, distribution, and package tests. `tsconfig.tests.json` includes `plugins/**/test/**/*.ts`. `pnpm typecheck` runs `tsc -p tsconfig.tests.json` after the build. `pnpm test` runs `pnpm build` and then `vitest run`.
 
-`createTestHarness` is in `packages/plugin-sdk/src/index.ts`. It requires `plugin.id === context.pluginId`, calls `activate`, and on `deactivate` calls `plugin.deactivate` and then the activation disposable.
+`createTestHarness` is in `@borg-agent/plugin-sdk/testing`. It requires `plugin.id === context.pluginId`, calls `activate`, and on `deactivate` calls `plugin.deactivate` and then the activation disposable.
 
 ```ts
 export async function createTestHarness(

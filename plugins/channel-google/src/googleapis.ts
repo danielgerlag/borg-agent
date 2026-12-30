@@ -1,4 +1,4 @@
-import type { PluginHttp } from "@borg-agent/plugin-sdk";
+import type { PluginHttp } from "@borg-agent/plugin-sdk/capabilities";
 import {
   GOOGLE_APIS_BASE,
   MAX_DRIVE_SEARCH_QUERY,

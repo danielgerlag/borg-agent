@@ -1,10 +1,10 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
+import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import {
-  createTestHarness,
-  type ConfigStoreProvider,
   type JsonValue,
   type PluginContext,
   type PromptSlotContribution,

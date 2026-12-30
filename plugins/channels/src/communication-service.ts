@@ -11,17 +11,19 @@ import {
 } from "@borg-agent/contracts";
 import {
   z,
-  type ChannelAdapter,
-  type ChannelAdapterReceipt,
   type ChannelAttachmentHandle,
-  type ChannelInboundDraft,
-  type ChannelSendReceipt,
-  type ChannelSendRequest,
   type Disposable,
   type JsonValue,
   type StoreEntry,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
+import type {
+  ChannelAdapter,
+  ChannelAdapterReceipt,
+  ChannelInboundDraft,
+  ChannelSendReceipt,
+  ChannelSendRequest,
+} from "@borg-agent/plugin-sdk/capabilities";
 import { createHash } from "node:crypto";
 import {
   maxClassification,

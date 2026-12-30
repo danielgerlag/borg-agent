@@ -1,7 +1,4 @@
-import type {
-  ChannelInboundDraft,
-  PluginTlsSocket,
-} from "@borg-agent/plugin-sdk";
+import type { ChannelInboundDraft, PluginTlsSocket } from "@borg-agent/plugin-sdk/capabilities";
 
 const CRLF = "\r\n";
 const MAX_LITERAL_BYTES = 1_048_576;

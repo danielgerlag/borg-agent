@@ -1,5 +1,5 @@
+import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import {
-  type ConfigStoreProvider,
   type JsonValue,
   type StoreEntry,
   type StoreTransactionOperation,

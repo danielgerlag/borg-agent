@@ -1,12 +1,11 @@
 import {
   definePlugin,
   type BorgPluginManifest,
-  type ConfigStoreProvider,
   type JsonValue,
-  type SecretStoreProvider,
   type StoreEntry,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
+import type { ConfigStoreProvider, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import type { PluginSource } from "../../src";
 
 export class MemoryConfigStore implements ConfigStoreProvider {

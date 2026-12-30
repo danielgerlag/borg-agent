@@ -1,9 +1,5 @@
-import type {
-  ConfigStoreProvider,
-  JsonValue,
-  StoreEntry,
-  StoreTransactionOperation,
-} from "@borg-agent/plugin-sdk";
+import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
+import type { JsonValue, StoreEntry, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
 import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
 import {
   ClassificationService,

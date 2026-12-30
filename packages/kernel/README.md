@@ -48,6 +48,8 @@ A kernel requires exactly one compatible `configStore` plugin and the `secretSto
 
 ## Distributions
 
+Import `defineDistribution` from `@borg-agent/kernel/distribution` to avoid loading runtime services. Each bundled plugin exports its static manifest at `./borg.plugin.json`.
+
 A distribution names the plugins, defaults, and policy a host runs on the kernel. The desktop app is the `borg.desktop` distribution. `@borg-agent/kernel` checks the distribution against `KERNEL_API_VERSION` and activates only the listed plugins. `@borg-agent/plugin-sdk` stays the contract for plugin authors.
 
 ```ts

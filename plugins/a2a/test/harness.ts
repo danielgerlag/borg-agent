@@ -1,9 +1,7 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { a2aGetStatus } from "../src/contract";
-import {
-  createTestHarness,
-  type PluginBus,
-} from "@borg-agent/plugin-sdk";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
+import { type PluginBus } from "@borg-agent/plugin-sdk";
 import a2aPlugin from "../src/main";
 
 type CommandHandler = (

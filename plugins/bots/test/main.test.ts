@@ -11,12 +11,8 @@ import {
   botsStart,
   botsStop,
 } from "../src/contract";
-import {
-  createTestHarness,
-  pluginManifestSchema,
-  z,
-  type JsonValue,
-} from "@borg-agent/plugin-sdk";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
+import { pluginManifestSchema, z, type JsonValue } from "@borg-agent/plugin-sdk";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import botsPlugin from "../src/main";

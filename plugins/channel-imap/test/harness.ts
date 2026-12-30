@@ -1,8 +1,4 @@
-import type {
-  PluginTls,
-  PluginTlsConnectOptions,
-  PluginTlsSocket,
-} from "@borg-agent/plugin-sdk";
+import type { PluginTls, PluginTlsConnectOptions, PluginTlsSocket } from "@borg-agent/plugin-sdk/capabilities";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
