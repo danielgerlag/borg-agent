@@ -921,6 +921,10 @@ The custom executor:
 
 Long-running instances are detached from the command that launches them through the kernel-owned `PluginRuntime`; this prevents an expired command capability from being reused by later graph steps while still tying cancellation and shutdown to the owning plugin. Delay and recurring-trigger deadlines use owner-scoped `SchedulerCore` registrations. The plugin persists each deadline before registration and recreates it during activation, so hiding the window has no effect and process restart resumes from the checkpoint.
 
+Graph recovery accepts version 2 instance records with a matching definition snapshot. It reports unsupported versions and leaves the stored records untouched. The recovery planner rejects uncertain tool, agent and non-replay-safe contributed operations before starting any sibling. A prompt resumes with the same attempt key so the model journal can return its recorded outcome or block an indeterminate call.
+
+The trigger scheduler persists the next deadline in the same transaction as a scheduled launch. A restart coalesces missed intervals into one immediate tick. Replacing a definition, deleting it or shutting down cancels the old subscription and prevents outstanding callbacks from rearming it.
+
 Base Slice 5 triggers are manual, schedule, and incoming message. Base tasks are call tool, invoke agent, delay, set variable, invoke prompt, and feedback gate. Control nodes are branch, for-each, and end.
 
 - `call_tool` invokes `ctx.tools` and therefore the kernel pipeline.

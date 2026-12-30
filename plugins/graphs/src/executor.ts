@@ -1,6 +1,5 @@
 import {
   channelInboundMessage,
-  executionIdSchema,
   type DataClassification,
   type ExecutionId,
   type LoopRunSnapshot,
@@ -33,49 +32,29 @@ import {
   type ParentExecutionGrant,
   z,
 } from "@borg-agent/plugin-sdk";
-import type { GraphStepContribution, GraphTriggerContribution } from "@borg-agent/plugin-sdk/capabilities";
+import {
+  assertJsonSchema, compareVersions, isJsonObject, nextPatchVersion,
+  optionalString, requireNumber, requireString, validateGraphDefinition,
+} from "./validation";
+import {
+  decodeDefinition, decodeInstance, persistedInstanceSchema, planRecovery,
+  type EdgeState, type InstanceRecord, type RecoveryPlan,
+} from "./recovery";
 import { createHash, randomUUID } from "node:crypto";
 
+import { GraphTriggerScheduler, type TriggerScheduler } from "./trigger-scheduler";
 import { archiveKey, readPage, summarize, summaryWrites } from "./history";
-import { GRAPH_ENGINE_ID, resolveGraphEngineId } from "./engine-id";
+import { GRAPH_ENGINE_ID } from "./engine-id";
 
-export { GRAPH_ENGINE_ID };
+export { GRAPH_ENGINE_ID, validateGraphDefinition };
 
 const DEFINITION_PREFIX = "definitions/current/";
 const DEFINITION_VERSION_PREFIX = "definitions/versions/";
 const INSTANCE_PREFIX = "instances/";
-const TRIGGER_CURSOR_PREFIX = "trigger-schedules/";
 const INBOUND_DEDUP_PREFIX = "trigger-inbound/";
 const MAX_NODE_EXECUTIONS = 1_000;
 const MAX_CONCURRENT_NODES = 4;
 const OPERATION_ID_SEGMENT_MAX_LENGTH = 48;
-
-const edgeStateSchema = z.enum(["pending", "active", "inactive"]);
-type EdgeState = z.infer<typeof edgeStateSchema>;
-
-interface InstanceRecord {
-  version: 2;
-  instance: GraphInstance;
-  security: {
-    executionId: ExecutionId;
-  };
-  definition: GraphDefinition;
-  edgeStates: Record<string, EdgeState>;
-  forcedNodes: string[];
-  executionCount: number;
-  startAnnounced: boolean;
-  terminalAnnounced: boolean;
-  preservedAttemptNodes: string[];
-  agentExecutionIds: Record<string, ExecutionId>;
-  pendingClose?: {
-    outcome:
-      | "completed"
-      | "failed"
-      | "cancelled"
-      | "interrupted";
-    reason: string;
-  } | undefined;
-}
 
 type GraphJson = Exclude<GraphNodeState["output"], undefined>;
 
@@ -92,58 +71,6 @@ function operationIdSegment(value: string): string {
     .slice(0, 12)}`;
 }
 
-const persistedDefinitionSchema = z
-  .object({
-    version: z.literal(1),
-    definition: graphDefinitionSchema,
-  })
-  .strict();
-
-const legacyPersistedInstanceSchema = z
-  .object({
-    version: z.literal(1),
-    instance: graphInstanceSchema,
-    definition: graphDefinitionSchema,
-    edgeStates: z.record(z.string(), edgeStateSchema),
-    forcedNodes: z.array(z.string()),
-    executionCount: z.number().int().nonnegative(),
-    startAnnounced: z.boolean(),
-    terminalAnnounced: z.boolean().default(false),
-  })
-  .strict();
-
-const persistedInstanceSchema = z
-  .object({
-    version: z.literal(2),
-    instance: graphInstanceSchema,
-    security: z
-      .object({
-        executionId: executionIdSchema,
-      })
-      .strict(),
-    definition: graphDefinitionSchema,
-    edgeStates: z.record(z.string(), edgeStateSchema),
-    forcedNodes: z.array(z.string()),
-    executionCount: z.number().int().nonnegative(),
-    startAnnounced: z.boolean(),
-    terminalAnnounced: z.boolean().default(false),
-    preservedAttemptNodes: z.array(z.string()).default([]),
-    agentExecutionIds: z.record(z.string(), executionIdSchema).default({}),
-    pendingClose: z
-      .object({
-        outcome: z.enum([
-          "completed",
-          "failed",
-          "cancelled",
-          "interrupted",
-        ]),
-        reason: z.string().min(1),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
 type GraphLaunchSecurity =
   | {
       readonly kind: "root";
@@ -154,15 +81,6 @@ type GraphLaunchSecurity =
       readonly kind: "child";
       readonly parent: ParentExecutionGrant;
     };
-
-const triggerCursorSchema = z
-  .object({
-    version: z.literal(1),
-    definitionVersion: z.string().min(1).optional(),
-    everyMs: z.number().int().min(1_000).optional(),
-    nextRunAt: z.string().datetime(),
-  })
-  .strict();
 
 const quickStartDefinition = graphDefinitionSchema.parse({
   id: "quick-start",
@@ -223,10 +141,6 @@ function cloneDefinition(definition: GraphDefinition): GraphDefinition {
   return graphDefinitionSchema.parse(asJsonValue(definition));
 }
 
-function isJsonObject(value: unknown): value is Record<string, GraphJson> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -235,206 +149,6 @@ function abortReason(signal: AbortSignal): Error {
   return signal.reason instanceof Error
     ? signal.reason
     : new Error("Graph execution was cancelled");
-}
-
-function isExpression(value: string): boolean {
-  return /^\$(?:input|vars|steps)(?:\.|$)/.test(value.trim());
-}
-
-function requireString(
-  config: Record<string, GraphJson>,
-  keys: readonly string[],
-  label: string,
-): string {
-  for (const key of keys) {
-    const value = config[key];
-    if (typeof value === "string" && value.trim().length > 0) {
-      return value;
-    }
-  }
-  throw new Error(`${label} is required`);
-}
-
-function optionalString(
-  config: Record<string, GraphJson>,
-  key: string,
-): string | undefined {
-  const value = config[key];
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new Error(`${key} must be a non-empty string`);
-  }
-  return value;
-}
-
-function jsonEquals(left: GraphJson, right: GraphJson): boolean {
-  if (left === right) {
-    return true;
-  }
-  if (Array.isArray(left) && Array.isArray(right)) {
-    return (
-      left.length === right.length &&
-      left.every((item, index) => jsonEquals(item, right[index]!))
-    );
-  }
-  if (isJsonObject(left) && isJsonObject(right)) {
-    const leftKeys = Object.keys(left).sort();
-    const rightKeys = Object.keys(right).sort();
-    return (
-      leftKeys.length === rightKeys.length &&
-      leftKeys.every(
-        (key, index) =>
-          key === rightKeys[index] &&
-          jsonEquals(left[key]!, right[key]!),
-      )
-    );
-  }
-  return false;
-}
-
-function assertJsonSchema(
-  value: GraphJson,
-  schema: Record<string, GraphJson>,
-  label: string,
-  enforceRequired = true,
-): void {
-  if (Object.keys(schema).length === 0) {
-    return;
-  }
-  const expectedType = schema.type;
-  const validType =
-    expectedType === undefined ||
-    (expectedType === "object" && isJsonObject(value)) ||
-    (expectedType === "array" && Array.isArray(value)) ||
-    (expectedType === "string" && typeof value === "string") ||
-    (expectedType === "number" &&
-      typeof value === "number" &&
-      Number.isFinite(value)) ||
-    (expectedType === "integer" &&
-      typeof value === "number" &&
-      Number.isInteger(value)) ||
-    (expectedType === "boolean" && typeof value === "boolean") ||
-    (expectedType === "null" && value === null);
-  if (!validType) {
-    throw new Error(`${label} must be ${String(expectedType)}`);
-  }
-  if (
-    Array.isArray(schema.enum) &&
-    !schema.enum.some((candidate) => jsonEquals(candidate, value))
-  ) {
-    throw new Error(`${label} is not one of the allowed values`);
-  }
-  if (isJsonObject(value)) {
-    const required = schema.required;
-    if (
-      enforceRequired &&
-      Array.isArray(required) &&
-      required.every((item) => typeof item === "string")
-    ) {
-      for (const key of required) {
-        if (!Object.hasOwn(value, key)) {
-          throw new Error(`${label}.${key} is required`);
-        }
-      }
-    }
-    const properties = schema.properties;
-    for (const [key, propertyValue] of Object.entries(value)) {
-      const propertySchema = isJsonObject(properties)
-        ? properties[key]
-        : undefined;
-      if (isJsonObject(propertySchema)) {
-        assertJsonSchema(
-          propertyValue,
-          propertySchema,
-          `${label}.${key}`,
-        );
-      } else if (schema.additionalProperties === false) {
-        throw new Error(`${label}.${key} is not allowed`);
-      }
-    }
-  }
-  if (Array.isArray(value) && isJsonObject(schema.items)) {
-    value.forEach((item, index) =>
-      assertJsonSchema(item, schema.items as Record<string, GraphJson>, `${label}[${index}]`),
-    );
-  }
-}
-
-function requireNumber(
-  config: Record<string, GraphJson>,
-  keys: readonly string[],
-  label: string,
-): number {
-  for (const key of keys) {
-    const value = config[key];
-    if (typeof value === "number" && Number.isFinite(value)) {
-      return value;
-    }
-  }
-  throw new Error(`${label} is required`);
-}
-
-function compareVersions(left: string, right: string): number {
-  const parse = (version: string): { core: number[]; prerelease: string[] } => {
-    const buildIndex = version.indexOf("+");
-    const withoutBuild =
-      buildIndex >= 0 ? version.slice(0, buildIndex) : version;
-    const prereleaseIndex = withoutBuild.indexOf("-");
-    const core =
-      prereleaseIndex >= 0
-        ? withoutBuild.slice(0, prereleaseIndex)
-        : withoutBuild;
-    const prerelease =
-      prereleaseIndex >= 0 ? withoutBuild.slice(prereleaseIndex + 1) : "";
-    return {
-      core: core.split(".").map((part) => Number(part)),
-      prerelease: prerelease.length > 0 ? prerelease.split(".") : [],
-    };
-  };
-  const a = parse(left);
-  const b = parse(right);
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (a.core[index] ?? 0) - (b.core[index] ?? 0);
-    if (difference !== 0) {
-      return Math.sign(difference);
-    }
-  }
-  if (a.prerelease.length === 0 || b.prerelease.length === 0) {
-    return a.prerelease.length === b.prerelease.length
-      ? 0
-      : a.prerelease.length === 0
-        ? 1
-        : -1;
-  }
-  const length = Math.max(a.prerelease.length, b.prerelease.length);
-  for (let index = 0; index < length; index += 1) {
-    const leftPart = a.prerelease[index];
-    const rightPart = b.prerelease[index];
-    if (leftPart === undefined || rightPart === undefined) {
-      return leftPart === rightPart ? 0 : leftPart === undefined ? -1 : 1;
-    }
-    if (leftPart === rightPart) {
-      continue;
-    }
-    const leftNumber = /^\d+$/.test(leftPart) ? Number(leftPart) : undefined;
-    const rightNumber = /^\d+$/.test(rightPart) ? Number(rightPart) : undefined;
-    if (leftNumber !== undefined && rightNumber !== undefined) {
-      return Math.sign(leftNumber - rightNumber);
-    }
-    if (leftNumber !== undefined || rightNumber !== undefined) {
-      return leftNumber !== undefined ? -1 : 1;
-    }
-    return leftPart.localeCompare(rightPart);
-  }
-  return 0;
-}
-
-function nextPatchVersion(version: string): string {
-  const [core = "0.0.0"] = version.split(/[+-]/, 1);
-  const [major = "0", minor = "0", patch = "0"] = core.split(".");
-  return `${major}.${minor}.${Number(patch) + 1}`;
 }
 
 function intersectToolPatterns(
@@ -482,335 +196,6 @@ function intersectToolPatterns(
   return [...intersections].sort();
 }
 
-function validateNodeConfig(node: GraphNode): void {
-  const config = node.config;
-  switch (node.kind) {
-    case "manual":
-      return;
-    case "schedule": {
-      const everyMs = config.everyMs;
-      if (
-        typeof everyMs !== "number" ||
-        !Number.isInteger(everyMs) ||
-        everyMs < 1_000
-      ) {
-        throw new Error(
-          `Schedule trigger ${node.id} requires integer config.everyMs >= 1000`,
-        );
-      }
-      return;
-    }
-    case "incoming_message": {
-      const bindings = ["channelId", "adapterId", "destinationId"] as const;
-      for (const binding of bindings) {
-        const value = config[binding];
-        if (
-          value !== undefined &&
-          (typeof value !== "string" || value.trim().length === 0)
-        ) {
-          throw new Error(
-            `Incoming-message trigger ${node.id} has an invalid ${binding}`,
-          );
-        }
-      }
-      if (bindings.every((binding) => config[binding] === undefined)) {
-        throw new Error(
-          `Incoming-message trigger ${node.id} requires a channel binding`,
-        );
-      }
-      return;
-    }
-    case "call_tool":
-      requireString(config, ["toolId"], `Tool ID for ${node.id}`);
-      return;
-    case "invoke_agent":
-      requireString(config, ["prompt", "task"], `Agent prompt for ${node.id}`);
-      optionalString(config, "personaId");
-      return;
-    case "delay": {
-      const value = config.durationMs ?? config.ms;
-      if (
-        !(
-          (typeof value === "number" &&
-            Number.isInteger(value) &&
-            value >= 0) ||
-          (typeof value === "string" && isExpression(value))
-        )
-      ) {
-        throw new Error(
-          `Delay step ${node.id} requires non-negative config.durationMs`,
-        );
-      }
-      return;
-    }
-    case "set_variable": {
-      const values = config.values ?? config.variables;
-      if (values !== undefined) {
-        if (!isJsonObject(values)) {
-          throw new Error(`Variable map for ${node.id} must be an object`);
-        }
-        return;
-      }
-      requireString(
-        config,
-        ["name", "variable"],
-        `Variable name for ${node.id}`,
-      );
-      if (!Object.hasOwn(config, "value")) {
-        throw new Error(`Variable value for ${node.id} is required`);
-      }
-      return;
-    }
-    case "invoke_prompt":
-      requireString(config, ["prompt"], `Prompt for ${node.id}`);
-      return;
-    case "feedback_gate": {
-      requireString(config, ["prompt"], `Feedback prompt for ${node.id}`);
-      const form = config.form;
-      if (
-        form !== undefined &&
-        form !== "text" &&
-        form !== "confirm" &&
-        form !== "choice" &&
-        !(typeof form === "string" && isExpression(form))
-      ) {
-        throw new Error(`Feedback form for ${node.id} is invalid`);
-      }
-      if (form === "choice" && !Array.isArray(config.choices)) {
-        throw new Error(`Choice feedback ${node.id} requires choices`);
-      }
-      return;
-    }
-    case "branch":
-      if (!Object.hasOwn(config, "condition")) {
-        throw new Error(`Branch ${node.id} requires config.condition`);
-      }
-      return;
-    case "for_each":
-      if (!Object.hasOwn(config, "items")) {
-        throw new Error(`For-each ${node.id} requires config.items`);
-      }
-      requireString(
-        config,
-        ["itemVariable"],
-        `Item variable for ${node.id}`,
-      );
-      return;
-    case "end":
-      return;
-    default:
-      throw new Error(`Graph node ${node.id} uses unsupported kind ${node.kind}`);
-  }
-}
-
-export function validateGraphDefinition(
-  candidate: unknown,
-  extensions?: {
-    readonly steps?: readonly GraphStepContribution[];
-    readonly triggers?: readonly GraphTriggerContribution[];
-  },
-): GraphDefinition {
-  const parsed = graphDefinitionSchema.parse(candidate);
-  const engineId = resolveGraphEngineId(parsed.engineId);
-  if (engineId !== GRAPH_ENGINE_ID) {
-    throw new Error(
-      `Graph ${parsed.id} requires unavailable engine ${parsed.engineId}`,
-    );
-  }
-  const definition =
-    parsed.engineId === GRAPH_ENGINE_ID
-      ? parsed
-      : { ...parsed, engineId: GRAPH_ENGINE_ID };
-
-  const allowedKinds: Record<GraphNode["type"], ReadonlySet<string>> = {
-    trigger: new Set([
-      "manual",
-      "schedule",
-      "incoming_message",
-      ...(extensions?.triggers?.map(({ kind }) => kind) ?? []),
-    ]),
-    task: new Set([
-      "call_tool",
-      "invoke_agent",
-      "delay",
-      "set_variable",
-      "invoke_prompt",
-      "feedback_gate",
-      ...(extensions?.steps
-        ?.filter(({ type }) => type === "task")
-        .map(({ kind }) => kind) ?? []),
-    ]),
-    control: new Set([
-      "branch",
-      "for_each",
-      "end",
-      ...(extensions?.steps
-        ?.filter(({ type }) => type === "control")
-        .map(({ kind }) => kind) ?? []),
-    ]),
-  };
-  const nodes = new Map(definition.nodes.map((node) => [node.id, node]));
-  const triggers = definition.nodes.filter((node) => node.type === "trigger");
-  const ends = definition.nodes.filter(
-    (node) => node.type === "control" && node.kind === "end",
-  );
-  const gotoTargets = new Set<string>();
-  if (triggers.length !== 1) {
-    throw new Error(`Graph ${definition.id} must contain exactly one trigger`);
-  }
-  if (ends.length !== 1) {
-    throw new Error(`Graph ${definition.id} must contain exactly one end node`);
-  }
-
-  for (const node of definition.nodes) {
-    if (!allowedKinds[node.type].has(node.kind)) {
-      throw new Error(
-        `Graph node ${node.id} has invalid ${node.type} kind ${node.kind}`,
-      );
-    }
-    const external =
-      node.type === "trigger"
-        ? extensions?.triggers?.find(({ kind }) => kind === node.kind)
-        : extensions?.steps?.find(
-            ({ kind, type }) => kind === node.kind && type === node.type,
-          );
-    if (external) {
-      const parsed = external.configSchema.safeParse(node.config);
-      if (!parsed.success) {
-        throw new Error(
-          `Graph node ${node.id} has invalid ${node.kind} configuration`,
-          { cause: parsed.error },
-        );
-      }
-    } else {
-      validateNodeConfig(node);
-    }
-    if (node.onError.action === "goto") {
-      const target = nodes.get(node.onError.nodeId);
-      if (!target) {
-        throw new Error(
-          `Graph node ${node.id} has an unknown goto target ${node.onError.nodeId}`,
-        );
-      }
-      if (target.type === "trigger") {
-        throw new Error(
-          `Graph node ${node.id} cannot goto trigger ${node.onError.nodeId}`,
-        );
-      }
-      gotoTargets.add(node.onError.nodeId);
-    }
-  }
-
-  const outgoing = new Map<string, string[]>();
-  const incoming = new Map<string, string[]>();
-  for (const node of definition.nodes) {
-    outgoing.set(node.id, []);
-    incoming.set(node.id, []);
-  }
-  for (const edge of definition.edges) {
-    outgoing.get(edge.source)!.push(edge.target);
-    incoming.get(edge.target)!.push(edge.source);
-    const source = nodes.get(edge.source)!;
-    if (
-      source.kind === "branch" &&
-      edge.sourceHandle !== undefined &&
-      edge.sourceHandle !== "true" &&
-      edge.sourceHandle !== "false"
-    ) {
-      throw new Error(
-        `Branch edge ${edge.id} must use sourceHandle true or false`,
-      );
-    }
-  }
-
-  const trigger = triggers[0]!;
-  const end = ends[0]!;
-  if (incoming.get(trigger.id)!.length > 0) {
-    throw new Error(`Trigger ${trigger.id} cannot have incoming edges`);
-  }
-  if (outgoing.get(end.id)!.length > 0) {
-    throw new Error(`End node ${end.id} cannot have outgoing edges`);
-  }
-  for (const node of definition.nodes) {
-    if (
-      node.id !== trigger.id &&
-      incoming.get(node.id)!.length === 0 &&
-      !gotoTargets.has(node.id)
-    ) {
-      throw new Error(`Graph node ${node.id} has no incoming edge`);
-    }
-    if (node.id !== end.id && outgoing.get(node.id)!.length === 0) {
-      throw new Error(`Graph node ${node.id} has no outgoing edge`);
-    }
-  }
-
-  const reachable = new Set<string>();
-  const visit = (nodeId: string): void => {
-    if (reachable.has(nodeId)) {
-      return;
-    }
-    reachable.add(nodeId);
-    for (const target of outgoing.get(nodeId) ?? []) {
-      visit(target);
-    }
-  };
-  visit(trigger.id);
-  for (const target of gotoTargets) {
-    visit(target);
-  }
-  const unreachable = definition.nodes.filter((node) => !reachable.has(node.id));
-  if (unreachable.length > 0) {
-    throw new Error(
-      `Graph ${definition.id} has unreachable nodes: ${unreachable
-        .map(({ id }) => id)
-        .join(", ")}`,
-    );
-  }
-
-  const canReachEnd = new Set<string>();
-  const visitReverse = (nodeId: string): void => {
-    if (canReachEnd.has(nodeId)) {
-      return;
-    }
-    canReachEnd.add(nodeId);
-    for (const source of incoming.get(nodeId) ?? []) {
-      visitReverse(source);
-    }
-  };
-  visitReverse(end.id);
-  const deadEnds = definition.nodes.filter((node) => !canReachEnd.has(node.id));
-  if (deadEnds.length > 0) {
-    throw new Error(
-      `Graph ${definition.id} has nodes that cannot reach end: ${deadEnds
-        .map(({ id }) => id)
-        .join(", ")}`,
-    );
-  }
-
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const assertAcyclic = (nodeId: string): void => {
-    if (visiting.has(nodeId)) {
-      throw new Error(`Graph ${definition.id} contains a cycle at ${nodeId}`);
-    }
-    if (visited.has(nodeId)) {
-      return;
-    }
-    visiting.add(nodeId);
-    for (const target of outgoing.get(nodeId) ?? []) {
-      assertAcyclic(target);
-    }
-    visiting.delete(nodeId);
-    visited.add(nodeId);
-  };
-  assertAcyclic(trigger.id);
-  for (const target of gotoTargets) {
-    assertAcyclic(target);
-  }
-
-  return cloneDefinition(definition);
-}
-
 export class GraphEngine {
   readonly #definitions = new Map<string, GraphDefinition>();
   readonly #instances = new Map<string, InstanceRecord>();
@@ -818,7 +203,7 @@ export class GraphEngine {
   readonly #executionControllers = new Map<string, AbortController>();
   readonly #announcementTasks = new Map<string, Disposable>();
   readonly #delaySchedules = new Map<string, Disposable>();
-  readonly #triggerSchedules = new Map<string, Disposable>();
+  readonly #triggers: TriggerScheduler;
   readonly #toolScopes = new Map<
     string,
     Disposable & { prepare(): Promise<void> }
@@ -827,7 +212,20 @@ export class GraphEngine {
   readonly #inboundMessages = new Set<string>();
   #disposed = false;
 
-  constructor(readonly context: PluginContext) {}
+  constructor(readonly context: PluginContext, now: () => number = Date.now) {
+    this.#triggers = new GraphTriggerScheduler(context, async (delivery) => {
+      const { graphId, trigger, input, checkpoint, signal } = delivery;
+      const source = trigger === "schedule" ? "graph-schedule" : "graph-trigger";
+      await this.launch({
+        graphId, trigger, input,
+        security: {
+          kind: "root",
+          classification: "internal",
+          provenance: { kind: "plugin", id: `${source}:${graphId}` },
+        },
+      }, checkpoint, signal);
+    }, now);
+  }
 
   #validateDefinition(candidate: unknown): GraphDefinition {
     return validateGraphDefinition(candidate, {
@@ -844,43 +242,27 @@ export class GraphEngine {
     }
     await this.#loadInstances();
 
+    for (const record of this.#instances.values()) {
+      const plan = planRecovery(record, this.context.capability("borg.graphs", "^1").listSteps());
+      if (plan.kind === "terminal") {
+        if (plan.close) {
+          await this.#closeExecution(record, plan.close.outcome, plan.close.reason);
+          delete record.pendingClose;
+        }
+        await this.#persistInstance(record);
+        if (plan.announce) this.#spawnTerminalAnnouncement(record);
+        await this.#releaseWorkspace(record.instance.id);
+      } else {
+        await this.#recover(record, plan);
+      }
+    }
     for (const definition of this.#definitions.values()) {
-      await this.#armDefinitionTrigger(definition).catch((error: unknown) => {
+      await this.#triggers.arm(definition).catch((error: unknown) => {
         this.context.logger.error(
           `Could not activate trigger for graph ${definition.id}`,
           { error: errorMessage(error) },
         );
       });
-    }
-    for (const record of this.#instances.values()) {
-      if (record.pendingClose) {
-        await this.#closeExecution(
-          record,
-          record.pendingClose.outcome,
-          record.pendingClose.reason,
-        );
-        delete record.pendingClose;
-        await this.#persistInstance(record);
-      }
-      if (
-        record.instance.status === "running" ||
-        record.instance.status === "waiting"
-      ) {
-        await this.#recover(record);
-      } else if (
-        (record.instance.status === "completed" ||
-          record.instance.status === "failed") &&
-        !record.terminalAnnounced
-      ) {
-        this.#spawnTerminalAnnouncement(record);
-      }
-      if (
-        record.instance.status === "completed" ||
-        record.instance.status === "failed" ||
-        record.instance.status === "cancelled"
-      ) {
-        await this.#releaseWorkspace(record.instance.id);
-      }
     }
   }
 
@@ -910,7 +292,7 @@ export class GraphEngine {
         trigger.kind !== "schedule" &&
         trigger.kind !== "incoming_message"
       ) {
-        await this.#armDefinitionTrigger(definition).catch(
+        await this.#triggers.arm(definition).catch(
           (error: unknown) => {
             this.context.logger.error(
               `Could not refresh trigger for graph ${definition.id}`,
@@ -938,7 +320,7 @@ export class GraphEngine {
     const live = this.#instances.get(instanceId)?.instance;
     if (live) return graphInstanceSchema.parse(live);
     const stored = await this.context.store.get(archiveKey(instanceId));
-    return stored === undefined ? null : persistedInstanceSchema.parse(stored).instance;
+    return stored === undefined ? null : decodeInstance(stored, instanceId).instance;
   }
 
   async saveDefinition(candidate: unknown): Promise<GraphDefinition> {
@@ -977,7 +359,7 @@ export class GraphEngine {
 
       await this.#persistDefinition(definition);
       this.#definitions.set(definition.id, definition);
-      await this.#armDefinitionTrigger(definition).catch((error: unknown) => {
+      await this.#triggers.arm(definition).catch((error: unknown) => {
         this.context.logger.error(
           `Saved graph ${definition.id}, but its trigger could not be activated`,
           { error: errorMessage(error) },
@@ -993,13 +375,13 @@ export class GraphEngine {
       if (!this.#definitions.has(graphId)) {
         return false;
       }
-      await this.#disposeTriggerSchedule(graphId);
+      await this.#triggers.cancel(graphId);
       const versions = await this.context.store.list(
         `${DEFINITION_VERSION_PREFIX}${graphId}/`,
       );
       await this.context.store.transaction([
         { type: "delete", key: `${DEFINITION_PREFIX}${graphId}` },
-        { type: "delete", key: `${TRIGGER_CURSOR_PREFIX}${graphId}` },
+        this.#triggers.forgetCursor(graphId),
         ...versions.map(({ key }) => ({ type: "delete" as const, key })),
       ]);
       this.#definitions.delete(graphId);
@@ -1014,10 +396,8 @@ export class GraphEngine {
     input?: Record<string, GraphJson> | undefined;
     trigger?: string | undefined;
     security: GraphLaunchSecurity;
-  }, persistence?: {
-    readonly dedupKey: string;
-    readonly dedupValue: GraphJson;
-  }): Promise<string> {
+  }, checkpoint?: StoreTransactionOperation, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
     if (this.#disposed) {
       throw new Error("Graph engine is unavailable");
     }
@@ -1107,7 +487,8 @@ export class GraphEngine {
     this.context.capability("borg.workspace", "^1").allocate(instanceId);
     try {
       await this.#registerToolScope(record);
-      await this.#persistInstance(record, persistence);
+      signal?.throwIfAborted();
+      await this.#persistInstance(record, checkpoint);
     } catch (error) {
       await this.#disposeToolScope(instanceId);
       await this.context.capability("borg.workspace", "^1").release(instanceId).catch(() => undefined);
@@ -1117,6 +498,8 @@ export class GraphEngine {
       });
       throw error;
     }
+    // A shutdown racing the commit leaves durable work for the next boot.
+    if (this.#disposed) return instanceId;
     this.#instances.set(instanceId, record);
     await this.context.bus.emit(graphInstanceStarted, { instance });
     this.#spawn(record, false);
@@ -1220,8 +603,9 @@ export class GraphEngine {
                 },
           },
           {
-            dedupKey,
-            dedupValue: asJsonValue({
+            type: "set",
+            key: dedupKey,
+            value: asJsonValue({
               version: 1,
               receivedAt: payload.receivedAt,
             }),
@@ -1266,9 +650,7 @@ export class GraphEngine {
       ...[...this.#delaySchedules.values()].map((schedule) =>
         Promise.resolve(schedule.dispose()),
       ),
-      ...[...this.#triggerSchedules.values()].map((schedule) =>
-        Promise.resolve(schedule.dispose()),
-      ),
+      this.#triggers.dispose(),
       ...[...this.#toolScopes.values()].map((scope) =>
         Promise.resolve(scope.dispose()),
       ),
@@ -1277,17 +659,13 @@ export class GraphEngine {
     this.#executionControllers.clear();
     this.#announcementTasks.clear();
     this.#delaySchedules.clear();
-    this.#triggerSchedules.clear();
     this.#toolScopes.clear();
   }
 
   async #loadDefinitions(): Promise<void> {
     for (const stored of await this.context.store.list(DEFINITION_PREFIX)) {
       try {
-        const definition =
-          isJsonObject(stored.value) && "version" in stored.value
-            ? persistedDefinitionSchema.parse(stored.value).definition
-            : graphDefinitionSchema.parse(stored.value);
+        const definition = decodeDefinition(stored.value);
         const validated = this.#validateDefinition(definition);
         this.#definitions.set(validated.id, validated);
       } catch (error) {
@@ -1302,107 +680,13 @@ export class GraphEngine {
   async #loadInstances(): Promise<void> {
     for (const stored of await this.context.store.list(INSTANCE_PREFIX)) {
       try {
-        const current = persistedInstanceSchema.safeParse(stored.value);
-        const parsed = current.success
-          ? current.data
-          : legacyPersistedInstanceSchema.parse(stored.value);
-        const definition = this.#validateDefinition(parsed.definition);
-        if (
-          resolveGraphEngineId(parsed.instance.engineId) !== GRAPH_ENGINE_ID ||
-          parsed.instance.graphId !== definition.id ||
-          parsed.instance.definitionVersion !== definition.version
-        ) {
-          throw new Error(
-            `Persisted graph instance ${parsed.instance.id} has an invalid definition snapshot`,
-          );
+        const record = decodeInstance(stored.value, stored.key.slice(INSTANCE_PREFIX.length));
+        // Closing or announcing a terminal run does not require its plugins
+        // to still be installed. Only validate executable definitions here.
+        if (!this.#isTerminal(record)) {
+          record.definition = this.#validateDefinition(record.definition);
         }
-        const instance = {
-          ...parsed.instance,
-          engineId: GRAPH_ENGINE_ID,
-        };
-        const record: InstanceRecord = current.success
-          ? {
-              version: 2,
-              instance,
-              security: current.data.security,
-              definition,
-              edgeStates: parsed.edgeStates,
-              forcedNodes: [...parsed.forcedNodes],
-              executionCount: parsed.executionCount,
-              startAnnounced: parsed.startAnnounced,
-              terminalAnnounced: parsed.terminalAnnounced,
-              preservedAttemptNodes: [
-                ...current.data.preservedAttemptNodes,
-              ],
-              agentExecutionIds: {
-                ...current.data.agentExecutionIds,
-              },
-              ...(current.data.pendingClose
-                ? { pendingClose: current.data.pendingClose }
-                : {}),
-            }
-          : {
-              version: 2,
-              instance,
-              security: {
-                executionId: (
-                  await this.context.capability("borg.executions", "^1").bind({
-                    mode: "root",
-                    subject: {
-                      kind: "graph-instance",
-                      id: parsed.instance.id,
-                    },
-                    classification: "restricted",
-                    provenance: {
-                      kind: "legacy",
-                      id: `graph-instance:${parsed.instance.id}`,
-                    },
-                  })
-                ).id,
-              },
-              definition,
-              edgeStates: parsed.edgeStates,
-              forcedNodes: [...parsed.forcedNodes],
-              executionCount: parsed.executionCount,
-              startAnnounced: parsed.startAnnounced,
-              terminalAnnounced: parsed.terminalAnnounced,
-              preservedAttemptNodes: [],
-              agentExecutionIds: {},
-            };
-        if (!current.success) {
-          const legacyPrompt = record.instance.nodeStates.find(
-            (state) =>
-              (state.status === "running" ||
-                state.status === "waiting") &&
-              this.#node(record, state.nodeId).kind === "invoke_prompt",
-          );
-          if (legacyPrompt) {
-            const completedAt = new Date().toISOString();
-            legacyPrompt.status = "failed";
-            legacyPrompt.error =
-              "Borg stopped after a model request may have crossed its provider boundary; automatic replay was blocked.";
-            legacyPrompt.completedAt = completedAt;
-            record.instance.status = "failed";
-            record.instance.error = `Step ${legacyPrompt.nodeId} has an indeterminate result and requires a new graph run.`;
-            record.instance.completedAt = completedAt;
-            record.instance.updatedAt = completedAt;
-          }
-        }
-        this.#instances.set(parsed.instance.id, record);
-        if (!current.success) {
-          await this.#persistInstance(record);
-          if (
-            record.instance.status === "completed" ||
-            record.instance.status === "failed" ||
-            record.instance.status === "cancelled"
-          ) {
-            await this.#persistAndCloseExecution(
-              record,
-              record.instance.status,
-              `Migrated legacy graph ${record.instance.id}`,
-            );
-          }
-        }
+        this.#instances.set(record.instance.id, record);
       } catch (error) {
         this.context.logger.warn(
           `Skipped unavailable graph instance at ${stored.key}`,
@@ -1433,7 +717,7 @@ export class GraphEngine {
 
   async #persistInstance(
     record: InstanceRecord,
-    inbound?: { readonly dedupKey: string; readonly dedupValue: GraphJson },
+    checkpoint?: StoreTransactionOperation,
   ): Promise<void> {
     const persisted = persistedInstanceSchema.parse(record);
     const { instance } = persisted;
@@ -1445,9 +729,7 @@ export class GraphEngine {
       ...summaryWrites(instance),
     ];
     if (archive) operations.push({ type: "delete", key });
-    if (inbound) {
-      operations.push({ type: "set", key: inbound.dedupKey, value: inbound.dedupValue });
-    }
+    if (checkpoint) operations.push(checkpoint);
     await this.context.store.transaction(operations);
     if (archive) this.#instances.delete(instance.id);
   }
@@ -1462,27 +744,13 @@ export class GraphEngine {
     }
   }
 
-  async #recover(record: InstanceRecord): Promise<void> {
+  async #recover(
+    record: InstanceRecord,
+    plan: Exclude<RecoveryPlan, { kind: "terminal" }>,
+  ): Promise<void> {
     this.context.capability("borg.workspace", "^1").allocate(record.instance.id);
-    const indeterminate = record.instance.nodeStates.find((state) => {
-      const node = this.#node(record, state.nodeId);
-      const kind = node.kind;
-      const contributedStep = this.context.capability("borg.graphs", "^1")
-        .listSteps()
-        .find(
-          ({ kind: candidateKind, type }) =>
-            candidateKind === kind && type === node.type,
-        );
-      return (
-        (state.status === "running" &&
-          (kind === "call_tool" ||
-            (contributedStep !== undefined &&
-              contributedStep.replaySafe !== true))) ||
-        ((state.status === "running" || state.status === "waiting") &&
-          kind === "invoke_agent")
-      );
-    });
-    if (indeterminate) {
+    if (plan.kind === "interrupt") {
+      const indeterminate = this.#state(record, plan.nodeId);
       const completedAt = new Date().toISOString();
       indeterminate.status = "failed";
       indeterminate.error =
@@ -1492,22 +760,11 @@ export class GraphEngine {
       record.instance.error = `Step ${indeterminate.nodeId} has an indeterminate result and requires a new graph run.`;
       record.instance.completedAt = completedAt;
       record.instance.updatedAt = completedAt;
-      const childExecutionId =
-        record.agentExecutionIds[
-          `${indeterminate.nodeId}:${indeterminate.attempts}`
-        ];
-      if (childExecutionId) {
-        const child = await this.context.capability("borg.executions", "^1").bind({
-          mode: "resume",
-          executionId: childExecutionId,
-        });
-        if ((await child.summary()).lifecycle.state === "open") {
-          await child.close({
-            outcome: "interrupted",
-            reason: `Graph agent ${indeterminate.nodeId} was interrupted`,
-          });
-        }
-      }
+      await this.#closeOpenAgentExecutions(
+        record,
+        `Graph agent ${indeterminate.nodeId} was interrupted`,
+        "interrupted",
+      );
       await this.#persistAndCloseExecution(
         record,
         "interrupted",
@@ -1518,33 +775,19 @@ export class GraphEngine {
       return;
     }
     await this.#registerToolScope(record);
-    let delayed = false;
-    for (const state of record.instance.nodeStates) {
-      if (
-        state.status === "waiting" &&
-        this.#node(record, state.nodeId).kind === "delay" &&
-        state.waitUntil
-      ) {
-        delayed = true;
-        await this.#armDelay(record, this.#node(record, state.nodeId), state);
-        continue;
+    for (const { nodeId, preserveAttempt } of plan.retry) {
+      if (preserveAttempt && !record.preservedAttemptNodes.includes(nodeId)) {
+        record.preservedAttemptNodes.push(nodeId);
       }
-      if (state.status === "running" || state.status === "waiting") {
-        if (
-          this.#node(record, state.nodeId).kind === "invoke_prompt" &&
-          !record.preservedAttemptNodes.includes(state.nodeId)
-        ) {
-          record.preservedAttemptNodes.push(state.nodeId);
-        }
-        state.status = "pending";
-        if (!record.forcedNodes.includes(state.nodeId)) {
-          record.forcedNodes.push(state.nodeId);
-        }
-      }
+      this.#state(record, nodeId).status = "pending";
+      if (!record.forcedNodes.includes(nodeId)) record.forcedNodes.push(nodeId);
     }
-    record.instance.status = delayed ? "waiting" : "running";
+    record.instance.status = plan.delays.length ? "waiting" : "running";
     await this.#persistInstance(record);
-    if (!delayed || record.forcedNodes.length > 0) {
+    for (const nodeId of plan.delays) {
+      await this.#armDelay(record, this.#node(record, nodeId), this.#state(record, nodeId));
+    }
+    if (plan.delays.length === 0 || record.forcedNodes.length > 0) {
       this.#spawn(record, true);
     }
   }
@@ -2811,7 +2054,9 @@ export class GraphEngine {
       mode: "resume",
       executionId: record.security.executionId,
     });
-    await execution.close({ outcome, reason });
+    if ((await execution.summary()).lifecycle.state === "open") {
+      await execution.close({ outcome, reason });
+    }
   }
 
   async #persistAndCloseExecution(
@@ -2845,6 +2090,7 @@ export class GraphEngine {
   async #closeOpenAgentExecutions(
     record: InstanceRecord,
     reason: string,
+    outcome: "cancelled" | "interrupted" = "cancelled",
   ): Promise<void> {
     for (const executionId of new Set(
       Object.values(record.agentExecutionIds),
@@ -2854,10 +2100,7 @@ export class GraphEngine {
         executionId,
       });
       if ((await execution.summary()).lifecycle.state === "open") {
-        await execution.close({
-          outcome: "cancelled",
-          reason,
-        });
+        await execution.close({ outcome, reason });
       }
     }
   }
@@ -2888,147 +2131,6 @@ export class GraphEngine {
     const scope = this.#toolScopes.get(instanceId);
     this.#toolScopes.delete(instanceId);
     await scope?.dispose();
-  }
-
-  async #armDefinitionTrigger(definition: GraphDefinition): Promise<void> {
-    await this.#disposeTriggerSchedule(definition.id);
-    const trigger = definition.nodes.find(({ type }) => type === "trigger")!;
-    if (trigger.kind !== "schedule") {
-      await this.context.store
-        .delete(`${TRIGGER_CURSOR_PREFIX}${definition.id}`)
-        .catch(() => undefined);
-      const contribution = this.context.capability("borg.graphs", "^1")
-        .listTriggers()
-        .find(({ kind }) => kind === trigger.kind);
-      if (contribution) {
-        const config = asJsonValue(
-          contribution.configSchema.parse(trigger.config),
-        );
-        const disposable = await contribution.subscribe(
-          config,
-          async (input = {}) => {
-            const graphInput = asJsonValue(input);
-            if (!isJsonObject(graphInput)) {
-              throw new Error(
-                `Custom trigger ${trigger.kind} input must be an object`,
-              );
-            }
-            await this.launch({
-              graphId: definition.id,
-              input: graphInput,
-              trigger: trigger.kind,
-              security: {
-                kind: "root",
-                classification: "internal",
-                provenance: {
-                  kind: "plugin",
-                  id: `graph-trigger:${definition.id}`,
-                },
-              },
-            });
-          },
-          this.context.signal,
-        );
-        this.#triggerSchedules.set(definition.id, disposable);
-      }
-      return;
-    }
-    const everyMs = requireNumber(
-      trigger.config,
-      ["everyMs"],
-      `Schedule interval for ${trigger.id}`,
-    );
-    const persistedCursor = await this.context.store.get(
-      `${TRIGGER_CURSOR_PREFIX}${definition.id}`,
-    );
-    const cursor = persistedCursor
-      ? triggerCursorSchema.parse(persistedCursor)
-      : undefined;
-    const compatibleCursor =
-      cursor?.definitionVersion === definition.version &&
-      cursor.everyMs === everyMs
-        ? cursor.nextRunAt
-        : undefined;
-    const nextRunAt =
-      compatibleCursor && Date.parse(compatibleCursor) > Date.now()
-        ? compatibleCursor
-        : compatibleCursor
-          ? new Date().toISOString()
-          : new Date(Date.now() + everyMs).toISOString();
-    await this.#scheduleDefinition(definition, everyMs, nextRunAt);
-  }
-
-  async #scheduleDefinition(
-    definition: GraphDefinition,
-    everyMs: number,
-    nextRunAt: string,
-  ): Promise<void> {
-    if (
-      this.#disposed ||
-      this.#definitions.get(definition.id)?.version !== definition.version
-    ) {
-      return;
-    }
-    const scheduleId = `trigger:${definition.id}`;
-    await this.context.store.set(
-      `${TRIGGER_CURSOR_PREFIX}${definition.id}`,
-      asJsonValue({
-        version: 1,
-        definitionVersion: definition.version,
-        everyMs,
-        nextRunAt,
-      }),
-    );
-    const disposable = this.context.capability("borg.scheduler", "^1").schedule(
-      scheduleId,
-      nextRunAt,
-      async (signal) => {
-        this.#triggerSchedules.delete(definition.id);
-        if (signal.aborted || this.#disposed) {
-          return;
-        }
-        try {
-          await this.launch({
-            graphId: definition.id,
-            input: { scheduledAt: nextRunAt },
-            trigger: "schedule",
-            security: {
-              kind: "root",
-              classification: "internal",
-              provenance: {
-                kind: "plugin",
-                id: `graph-schedule:${definition.id}`,
-              },
-            },
-          });
-        } catch (error) {
-          this.context.logger.error(
-            `Scheduled graph ${definition.id} could not launch`,
-            { error: errorMessage(error) },
-          );
-        } finally {
-          if (
-            !this.#disposed &&
-            this.#definitions.get(definition.id)?.version ===
-              definition.version
-          ) {
-            await this.#scheduleDefinition(
-              definition,
-              everyMs,
-              new Date(Date.now() + everyMs).toISOString(),
-            );
-          }
-        }
-      },
-    );
-    this.#triggerSchedules.set(definition.id, disposable);
-  }
-
-  async #disposeTriggerSchedule(graphId: string): Promise<void> {
-    const disposable = this.#triggerSchedules.get(graphId);
-    this.#triggerSchedules.delete(graphId);
-    await disposable?.dispose();
-    this.context.capability("borg.scheduler", "^1").cancel(`trigger:${graphId}`);
   }
 
   #delayScheduleId(instanceId: string, nodeId: string): string {

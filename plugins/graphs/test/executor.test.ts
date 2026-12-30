@@ -32,7 +32,6 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSecurityRuntime } from "../../../packages/kernel/test/security-runtime";
 import {
-  GRAPH_ENGINE_ID,
   GraphEngine,
   validateGraphDefinition,
 } from "../src/executor";
@@ -582,6 +581,59 @@ describe("GraphEngine", () => {
     );
   });
 
+  it("commits a scheduled run and its next deadline together, even when shutting down mid-launch", async () => {
+    const fixture = createGraphHarness();
+    let now = Date.parse("2026-01-01T00:00:00Z");
+    const engine = new GraphEngine(fixture.context, () => now);
+    engines.push(engine);
+    await engine.initialize();
+    const graphId = "scheduled-checkpoint";
+    const timer = `trigger:${graphId}`;
+    const cursor = `trigger-schedules/${graphId}`;
+    await engine.saveDefinition(linearDefinition({
+      id: graphId, triggerKind: "schedule", triggerConfig: { everyMs: 1000 },
+    }));
+    now += 1000;
+    const at = new Date(now).toISOString();
+    const next = new Date(now + 1000).toISOString();
+    expect(fixture.scheduledTasks.get(timer)?.runAt).toBe(at);
+    const committed = deferred<void>();
+    const release = deferred<void>();
+    const save = fixture.context.store.transaction;
+    const write = vi.spyOn(fixture.context.store, "transaction").mockImplementation(async (ops) => {
+      await save(ops);
+      if (ops.some((op) => op.key.startsWith("instances/"))) {
+        committed.resolve();
+        await release.promise;
+      }
+    });
+    const fired = fixture.runScheduled(timer);
+    await committed.promise;
+    expect(write).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ type: "set", key: cursor, value: expect.objectContaining({ nextRunAt: next }) }),
+      expect.objectContaining({ type: "set", key: expect.stringMatching(/^instances\//) }),
+    ]));
+    await engine.dispose();
+    release.resolve();
+    await fired;
+    expect(fixture.scheduledTasks.size).toBe(0);
+
+    const restored = createGraphHarness(fixture.storedValues);
+    const restarted = new GraphEngine(restored.context, () => now);
+    engines.push(restarted);
+    await restarted.initialize();
+    await restored.flush();
+    expect(restored.scheduledTasks.get(timer)?.runAt).toBe(next);
+    const { instances } = await restarted.listInstances({ graphId });
+    expect(instances).toHaveLength(1);
+    expect(await restarted.getInstance(instances[0]!.id)).toMatchObject({
+      status: "completed", input: { scheduledAt: at },
+    });
+    await restarted.deleteDefinition(graphId);
+    expect(restored.storedValues.has(cursor)).toBe(false);
+    expect(restored.scheduledTasks.size).toBe(0);
+  });
+
   it("suspends a delay at its persisted deadline and resumes from the scheduler", async () => {
     const fixture = createGraphHarness();
     const engine = await initializedEngine(fixture);
@@ -1016,7 +1068,7 @@ describe("GraphEngine", () => {
     });
   });
 
-  it("does not replay a running prompt migrated without a model journal", async () => {
+  it("rejects a pre-v2 running prompt with diagnostics and no side effects", async () => {
     const pending =
       deferred<Awaited<ReturnType<PluginModels["complete"]>>>();
     const fixture = createGraphHarness();
@@ -1052,13 +1104,17 @@ describe("GraphEngine", () => {
 
     resetSecurityRuntime();
     const restored = createGraphHarness(fixture.storedValues);
+    const warning = vi.spyOn(restored.context.logger, "warn");
     const restoredEngine = await initializedEngine(restored);
 
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining(instanceId),
+      { error: expect.stringContaining("Unsupported graph instance version 1") },
+    );
     expect(restored.modelsComplete).not.toHaveBeenCalled();
-    expect(await restoredEngine.getInstance(instanceId)).toMatchObject({
-      status: "failed",
-      error: expect.stringMatching(/indeterminate result/i),
-    });
+    expect(bindExecution).not.toHaveBeenCalled();
+    expect(await restoredEngine.getInstance(instanceId)).toBeNull();
+    expect(storedObject(restored.storedValues, `instances/${instanceId}`).version).toBe(1);
   });
 
   it("does not apply graph retry policy to an indeterminate model call", async () => {
@@ -1844,12 +1900,11 @@ describe("GraphEngine", () => {
     expect(() => validateGraphDefinition(cyclic)).toThrow(/contains a cycle/i);
   });
 
-  it("rewrites the legacy graph engine id on validate", () => {
-    const rewritten = validateGraphDefinition({
+  it("rejects unsupported graph engine ids without rewriting them", () => {
+    expect(() => validateGraphDefinition({
       ...linearDefinition({ id: "legacy-engine" }),
       engineId: "borg.graphs.hivemind-v1",
-    });
-    expect(rewritten.engineId).toBe(GRAPH_ENGINE_ID);
+    })).toThrow(/unavailable engine borg.graphs.hivemind-v1/);
   });
 
   it("executes an onError goto target that has no incoming edges", async () => {
