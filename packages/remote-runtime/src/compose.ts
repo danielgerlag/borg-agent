@@ -352,7 +352,7 @@ export async function composeRuntime(options: {
   models.subscribeUsage((event) => costs.record(event));
   const personas = new PersonaService(store);
   await personas.initialize();
-  const prompts = new PromptAssembler(personas);
+  const prompts = new PromptAssembler(personas.profiles);
   const workspaces = new WorkspaceService(options.workspaceRoot);
   tools.register(
     "borg.tools.echo",
@@ -439,7 +439,7 @@ export async function composeRuntime(options: {
     tools,
     {
       canInvokeTools: () => true,
-      profiles: personas,
+      profiles: personas.profiles,
       prompts,
       workspaces,
       strategies: [react],

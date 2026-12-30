@@ -125,4 +125,5 @@ export type {
   WorkspaceImportResult,
   WorkspacePreview,
 } from "@borg-agent/contracts";
-export type { HostLoopStrategy, HostModules, HostServiceContext, HostServices } from "./host-services";
+export type { AgentProfiles, CapabilityProvider, CapabilityScope, HostCapabilities, HostLoopStrategy, HostModules, HostServiceContext } from "./host-services";
+export type { AgentProfile } from "@borg-agent/plugin-sdk";

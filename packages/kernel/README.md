@@ -30,15 +30,17 @@ interface KernelHost {
 interface Kernel {
   version: string;
   bus; plugins; config; secrets; notifications; interactions;
-  loops; personas?; models; costs?; workspaces;
+  loops; profiles; models; workspaces;
   start(): Promise<void>; // config store, then secret store, then every other plugin
   stop(): Promise<void>;  // deactivate plugins and shut services down; safe to call twice
 }
 ```
 
-A headless kernel can run model and tool loops without optional services. The desktop app opts into the private workspace factory `desktopModules` from `@borg/host-services`. Embedders can supply their own subset. For example, `modules: () => ({ services: { sandbox: mySandbox } })` installs only a sandbox provider. Plugins still need the relevant permissions and use versioned capability lookup. A request for an uninstalled service fails with `CapabilityError` and code `unavailable`.
+A headless kernel can run loops without optional services. The desktop app uses `createDesktopKernel` from the private workspace package `@borg/host-services`. It adds persona management and cost queries for desktop IPC. The kernel sees only the optional read-only `profiles` interface and emits usage events through `models.subscribeUsage`.
 
-The factory runs once per kernel. Use `connect` for a service needing the loop runner and `start` for configuration that depends on active plugins. Register independent cleanup callbacks in `beforeLoopShutdown` and `afterLoopShutdown`. They run in order even if a previous callback fails or bootstrap never completed.
+A host can install a subset of providers. In this workspace, `modules: () => ({ capabilities: hostCapabilities({ sandbox: mySandbox }) })` installs only a sandbox provider. For a custom adapter, implement `CapabilityProvider.bind(scope)`. Check each method's permission through `scope.assertPermission`, use the supplied plugin ID for ownership and cancel work on `scope.signal`. The kernel checks permissions and versions at lookup. Missing services raise `CapabilityError` with code `unavailable`. The host can release resources by plugin ID on activation failure or deactivation.
+
+The modules factory runs once per kernel. Use `connect` for subscriptions, `initialize` once the config store is ready and `start` for configuration that depends on active plugins. Register independent cleanup callbacks in `beforeLoopShutdown` and `afterLoopShutdown`. They run in order even if a previous callback fails or bootstrap never completed.
 
 A kernel requires exactly one compatible `configStore` plugin and the `secretStore` plugin named by `resolveSecretStore`.
 

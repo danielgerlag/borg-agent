@@ -147,7 +147,7 @@ All methods require `loops.start`: `start` `get` `list` `pause` `resume` `cancel
 
 ### `ctx.capability("borg.loopStrategies", "^1")`
 
-`register` needs permission `loops.strategy` and contribution kind `loopStrategy`. The strategy id starts with the plugin id followed by a dot. Only the selected strategy receives hooks. See [loop strategies and context](../packages/kernel/README.md#loop-strategies-and-context).
+`register` needs permission `loops.strategy` and contribution kind `loopStrategy`. The strategy id starts with the plugin id followed by a dot. Only the selected strategy receives hooks. Implement `decide(turn, result)` to return `"tools"` for the original tool calls, `{ observation }` for a new turn or `"finish"` for the approved model output. See [loop strategies and context](../packages/kernel/README.md#loop-strategies-and-context).
 
 ### `ctx.interactions`
 
@@ -168,7 +168,7 @@ Permission `cost.read`: `summary` `subscribe`.
 | `get` `list` `getDefault` | `personas.read` |
 | `setDefault` `create` `update` `archive` | `personas.write` |
 
-Personas are kernel-owned. Plugins do not persist persona records in their own store.
+The persona plugin owns these records. Tool providers receive a read-only `AgentProfile` in `scope.persona`. To access product settings such as MCP servers, declare `personas.read` and fetch the persona by ID.
 
 ### `ctx.capability("borg.skills", "^1")`
 

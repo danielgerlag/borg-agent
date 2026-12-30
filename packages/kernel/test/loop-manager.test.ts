@@ -174,6 +174,26 @@ function createRuntime() {
 }
 
 describe("LoopManager", () => {
+  it("runs a single guarded completion when the host installs no strategies", async () => {
+    const { models, executions, tools } = createSecurityRuntime();
+    const loops = new LoopManager(models, executions, tools);
+    let calls = 0;
+    registerModelProvider(models, "test.model", {
+      id: "test.model",
+      models: ["test"],
+      egress: TEST_PROVIDER_EGRESS,
+      async complete(request, permit) {
+        await permit.commit();
+        calls++;
+        expect(request.tools).toEqual([]);
+        return { content: "done", usage: { inputTokens: 1, outputTokens: 1 } };
+      },
+    });
+    const run = await loops.start(loopStartInput("single", { prompt: "hello" }));
+    await vi.waitFor(() => expect(loops.get(run.id)?.output).toBe("done"));
+    expect(calls).toBe(1);
+  });
+
   it("accepts strategy observations and only releases an approved completion", async () => {
     const { loops, models } = createLoopRuntime();
     const privilegedFactory = vi.fn();
@@ -1250,7 +1270,7 @@ describe("LoopManager", () => {
       runtime.tools,
       {
         canInvokeTools: () => false,
-        profiles: personas,
+        profiles: personas.profiles,
         prompts,
         strategies: [react],
       },
@@ -1322,7 +1342,7 @@ describe("LoopManager", () => {
       runtime.tools,
       {
         canInvokeTools: () => false,
-        profiles: personas,
+        profiles: personas.profiles,
         workspaces,
         strategies: [react, codeAct(new SandboxFactory())],
       },

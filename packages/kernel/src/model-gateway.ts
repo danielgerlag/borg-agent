@@ -18,13 +18,13 @@ import {
   type ModelToolDefinition,
   type ModelUsage,
   type UsageRecord,
-  type Persona,
   type ProviderEgress,
   type ReleasedModelCompletion,
 } from "@borg-agent/contracts";
 import {
   IndeterminateModelCallError,
   z,
+  type AgentProfile,
   type Disposable,
   type JsonValue,
   type LlmProviderContribution,
@@ -568,7 +568,7 @@ export class ModelGateway {
   }
 
   resolveAuxiliaryTarget(
-    persona: Persona | undefined,
+    persona: AgentProfile | undefined,
   ):
     | {
         readonly providerId: string;

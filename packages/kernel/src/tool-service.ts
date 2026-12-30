@@ -1,5 +1,6 @@
 import {
   z,
+  type AgentProfile,
   type Disposable,
   type DynamicToolDefinition,
   type ExecutionId,
@@ -17,7 +18,6 @@ import {
   type ChannelCapacity,
   type DataClassification,
   type OutputProvenance,
-  type Persona,
   type ToolSecurityMetadata,
 } from "@borg-agent/contracts";
 import { createHash, randomUUID } from "node:crypto";
@@ -104,7 +104,7 @@ interface RunToolPolicy {
   readonly controller: AbortController;
   readonly sessionId?: string | undefined;
   readonly workspaceRoot?: string | undefined;
-  readonly persona?: Persona | undefined;
+  readonly persona?: AgentProfile | undefined;
   readonly personaId?: string | undefined;
   readonly dynamicTools: Map<string, DynamicToolBinding>;
   readonly catalogs: CatalogLease[];
@@ -159,7 +159,7 @@ export interface RegisterRunPolicyContext {
   readonly sessionId?: string | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly additionalAllowedTools?: readonly string[] | undefined;
-  readonly persona?: Persona | undefined;
+  readonly persona?: AgentProfile | undefined;
   readonly personaId?: string | undefined;
 }
 
@@ -274,7 +274,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function freezePersonaSnapshot(persona: Persona): Persona {
+function freezeProfileSnapshot(persona: AgentProfile): AgentProfile {
   return deepFreeze(structuredClone(persona));
 }
 
@@ -547,7 +547,7 @@ export class ToolService {
       throw new Error(`Tool policy for run ${runId} is already registered`);
     }
     const persona = context?.persona
-      ? freezePersonaSnapshot(context.persona)
+      ? freezeProfileSnapshot(context.persona)
       : undefined;
     const classificationRun =
       context?.executionId &&

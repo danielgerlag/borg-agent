@@ -1,4 +1,4 @@
-import type { HostServices } from "./host-services";
+import type { AgentProfiles, CapabilityProvider, HostCapabilities } from "./host-services";
 import {
   isKernelOnlyEvent,
   type CommandDefinition,
@@ -53,12 +53,6 @@ export type PluginStatus =
   | "deactivating"
   | "disabled"
   | "failed";
-
-const optionalServices: Partial<Record<keyof PluginCapabilities, keyof HostServices>> = {
-  cost: "costs", personas: "personas", sandbox: "sandbox", graphs: "graphContributions",
-  scheduler: "scheduler", process: "processes", http: "http", channels: "channels",
-  webSockets: "webSockets", tls: "tls", oauth: "oauth", a2a: "a2a",
-};
 
 const capabilityPermissions: Record<keyof PluginCapabilities, readonly string[]> = {
   loopStrategies: ["loops.strategy"],
@@ -115,7 +109,9 @@ export interface ActivePluginMetadata {
   readonly contributes: PluginContributionDeclaration;
 }
 
-export interface PluginManagerOptions extends HostServices {
+export interface PluginManagerOptions {
+  readonly capabilities?: CapabilityProvider | undefined;
+  readonly profiles?: AgentProfiles | undefined;
   readonly shutdownTimeoutMs?: number;
   readonly config?: ConfigFacade;
   readonly store?: StoreFacade;
@@ -437,196 +433,32 @@ export class PluginManager {
           throw new Error(`Plugin ${manifest.id} did not declare contribution ${kind}`);
         }
       };
-      const requireConfig = (): ConfigFacade => {
+      const requireService = <T>(service: T | undefined, name: string): T => {
         assertContextActive();
         assertOrdinaryContext();
-        if (!this.#options.config) {
-          throw new Error("Config facade is unavailable");
-        }
-        return this.#options.config;
+        if (!service) throw new Error(`${name} is unavailable`);
+        return service;
       };
-      const requireStore = (): StoreFacade => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.store) {
-          throw new Error("Store facade is unavailable");
-        }
-        return this.#options.store;
-      };
-      const requireSecrets = (): SecretFacade => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.secrets) {
-          throw new Error("Secrets facade is unavailable");
-        }
-        return this.#options.secrets;
-      };
+      const requireConfig = () => requireService(this.#options.config, "Config facade");
+      const requireStore = () => requireService(this.#options.store, "Store facade");
+      const requireSecrets = () => requireService(this.#options.secrets, "Secrets facade");
+      const requireSkills = () => requireService(this.#options.skills, "Skill service");
+      const requireWorkspaces = () => requireService(this.#options.workspaces, "Workspace service");
+      const requirePrompts = () => requireService(this.#options.prompts, "Prompt assembler");
+      const requireMemory = () => requireService(this.#options.memory, "Memory facade");
+      const requireTools = () => requireService(this.#options.tools, "Tool service");
+      const requireModels = () => requireService(this.#options.models, "Model gateway");
+      const requireExecutions = () => requireService(this.#options.executions, "Execution security service");
+      const requireLoops = () => requireService(this.#options.loops, "Loop manager");
+      const requireInteractions = () => requireService(this.#options.interactions, "Interaction service");
+      const requireScanners = () => requireService(this.#options.scanners, "Prompt scanner registry");
+      // The config store needs the registry before ordinary services are available.
       const requirePersistence = (): PersistenceRegistry => {
         assertContextActive();
         if (!this.#options.persistence) {
           throw new Error("Persistence registry is unavailable");
         }
         return this.#options.persistence;
-      };
-      const requirePersonas = (): NonNullable<HostServices["personas"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.personas) {
-          throw new Error("Persona service is unavailable");
-        }
-        return this.#options.personas;
-      };
-      const requireSkills = (): SkillService => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.skills) {
-          throw new Error("Skill service is unavailable");
-        }
-        return this.#options.skills;
-      };
-      const requireWorkspaces = (): WorkspaceService => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.workspaces) {
-          throw new Error("Workspace service is unavailable");
-        }
-        return this.#options.workspaces;
-      };
-      const requirePrompts = (): PromptAssembler => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.prompts) {
-          throw new Error("Prompt assembler is unavailable");
-        }
-        return this.#options.prompts;
-      };
-      const requireMemory = (): MemoryFacade => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.memory) {
-          throw new Error("Memory facade is unavailable");
-        }
-        return this.#options.memory;
-      };
-      const requireSandbox = (): NonNullable<HostServices["sandbox"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.sandbox) {
-          throw new Error("Sandbox factory is unavailable");
-        }
-        return this.#options.sandbox;
-      };
-      const requireTools = (): ToolService => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.tools) {
-          throw new Error("Tool service is unavailable");
-        }
-        return this.#options.tools;
-      };
-      const requireModels = (): ModelGateway => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.models) {
-          throw new Error("Model gateway is unavailable");
-        }
-        return this.#options.models;
-      };
-      const requireExecutions = (): ExecutionSecurityService => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.executions) {
-          throw new Error("Execution security service is unavailable");
-        }
-        return this.#options.executions;
-      };
-      const requireLoops = (): LoopManager => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.loops) {
-          throw new Error("Loop manager is unavailable");
-        }
-        return this.#options.loops;
-      };
-      const requireInteractions = (): InteractionService => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.interactions) {
-          throw new Error("Interaction service is unavailable");
-        }
-        return this.#options.interactions;
-      };
-      const requireScheduler = (): NonNullable<HostServices["scheduler"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.scheduler) {
-          throw new Error("Scheduler service is unavailable");
-        }
-        return this.#options.scheduler;
-      };
-      const requireGraphContributions = (): NonNullable<HostServices["graphContributions"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.graphContributions) {
-          throw new Error("Graph contribution registry is unavailable");
-        }
-        return this.#options.graphContributions;
-      };
-      const requireProcesses = (): NonNullable<HostServices["processes"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.processes) {
-          throw new Error("Process supervisor is unavailable");
-        }
-        return this.#options.processes;
-      };
-      const requireHttp = (): NonNullable<HostServices["http"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.http) {
-          throw new Error("Network service is unavailable");
-        }
-        return this.#options.http;
-      };
-      const requireScanners = (): ScannerRegistry => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.scanners) {
-          throw new Error("Prompt scanner registry is unavailable");
-        }
-        return this.#options.scanners;
-      };
-      const requireChannels = (): NonNullable<HostServices["channels"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.channels) {
-          throw new Error("Communication service is unavailable");
-        }
-        return this.#options.channels;
-      };
-      const requireWebSockets = (): NonNullable<HostServices["webSockets"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.webSockets) {
-          throw new Error("WebSocket service is unavailable");
-        }
-        return this.#options.webSockets;
-      };
-      const requireTls = (): NonNullable<HostServices["tls"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.tls) {
-          throw new Error("TLS service is unavailable");
-        }
-        return this.#options.tls;
-      };
-      const requireOauth = (): NonNullable<HostServices["oauth"]> => {
-        assertContextActive();
-        assertOrdinaryContext();
-        if (!this.#options.oauth) {
-          throw new Error("OAuth service is unavailable");
-        }
-        return this.#options.oauth;
       };
 
       if (
@@ -647,7 +479,23 @@ export class PluginManager {
         await config.get(manifest.id);
       }
 
-      const services: Omit<PluginContext, "capability"> & PluginCapabilities = {
+      const services: Omit<PluginContext, "capability"> &
+        Omit<PluginCapabilities, keyof HostCapabilities> & HostCapabilities = {
+        ...this.#options.capabilities?.bind({
+          pluginId: manifest.id,
+          signal: controller.signal,
+          assertPermission: (permission) => {
+            assertContextActive();
+            assertOrdinaryContext();
+            assertPermission(permission);
+          },
+          assertContribution,
+          stage,
+          track,
+          trackOperation,
+          currentCommand: () => this.#operationContext.getStore(),
+          outsideCommand: (operation) => this.#operationContext.exit(operation),
+        }),
         pluginId: manifest.id,
         signal: controller.signal,
         host: {
@@ -859,7 +707,9 @@ export class PluginManager {
             const persona = personaId
               ? (() => {
                   assertPermission("personas.read");
-                  const match = requirePersonas().get(personaId);
+                  assertContextActive();
+                  assertOrdinaryContext();
+                  const match = this.#options.profiles?.get(personaId);
                   if (!match || match.archived) {
                     throw new Error(`Persona ${personaId} is unavailable`);
                   }
@@ -995,9 +845,9 @@ export class PluginManager {
             if (
               completionRequest.providerId === undefined &&
               completionRequest.modelId === undefined &&
-              this.#options.personas
+              this.#options.profiles
             ) {
-              const personas = requirePersonas();
+              const personas = this.#options.profiles;
               const persona = completionRequest.personaId
                 ? personas.get(completionRequest.personaId)
                 : personas.getDefault();
@@ -1114,58 +964,6 @@ export class PluginManager {
             };
           },
         },
-        cost: {
-          summary: () => {
-            assertContextActive();
-            assertPermission("cost.read");
-            if (!this.#options.costs) {
-              throw new Error("Cost ledger is unavailable");
-            }
-            return this.#options.costs.summary();
-          },
-          subscribe: (handler) => {
-            assertContextActive();
-            assertPermission("cost.read");
-            if (!this.#options.costs) {
-              throw new Error("Cost ledger is unavailable");
-            }
-            return track(
-              this.#options.costs.subscribe((summary) =>
-                trackOperation(Promise.resolve(handler(summary))),
-              ),
-            );
-          },
-        },
-        personas: {
-          get: (personaId) => {
-            assertPermission("personas.read");
-            return requirePersonas().get(personaId);
-          },
-          list: (includeArchived) => {
-            assertPermission("personas.read");
-            return requirePersonas().list(includeArchived);
-          },
-          getDefault: () => {
-            assertPermission("personas.read");
-            return requirePersonas().getDefault();
-          },
-          setDefault: (personaId) => {
-            assertPermission("personas.write");
-            return requirePersonas().setDefault(personaId);
-          },
-          create: (candidate) => {
-            assertPermission("personas.write");
-            return requirePersonas().create(candidate);
-          },
-          update: (personaId, patch) => {
-            assertPermission("personas.write");
-            return requirePersonas().update(personaId, patch);
-          },
-          archive: (personaId) => {
-            assertPermission("personas.write");
-            return requirePersonas().archive(personaId);
-          },
-        },
         skills: {
           get: (skillId) => {
             assertPermission("personas.read");
@@ -1252,12 +1050,6 @@ export class PluginManager {
             return requireMemory().retrieve(query);
           },
         },
-        sandbox: {
-          run: (input) => {
-            assertPermission("sandbox.run");
-            return trackOperation(requireSandbox().run(input));
-          },
-        },
         scanners: {
           register: (scanner) => {
             assertPermission("scanners.register");
@@ -1278,307 +1070,6 @@ export class PluginManager {
                     ),
                   ),
               }),
-            );
-          },
-        },
-        graphs: {
-          registerStep: (contribution) => {
-            assertPermission("graphs.contribute");
-            assertContribution("graphStep");
-            return stage(() =>
-              requireGraphContributions().registerStep(
-                manifest.id,
-                {
-                  ...contribution,
-                  execute: (config, graphContext) => {
-                    const signal = AbortSignal.any([
-                      graphContext.signal,
-                      controller.signal,
-                    ]);
-                    return this.#operationContext.exit(() =>
-                      trackOperation(
-                        Promise.resolve().then(() =>
-                          contribution.execute(config, {
-                            ...graphContext,
-                            signal,
-                          }),
-                        ),
-                      ),
-                    );
-                  },
-                },
-              ),
-            );
-          },
-          registerTrigger: (contribution) => {
-            assertPermission("graphs.contribute");
-            assertContribution("graphTrigger");
-            return stage(() =>
-              requireGraphContributions().registerTrigger(
-                manifest.id,
-                {
-                  ...contribution,
-                  subscribe: (config, trigger, graphSignal) => {
-                    const signal = AbortSignal.any([
-                      graphSignal,
-                      controller.signal,
-                    ]);
-                    return this.#operationContext.exit(() =>
-                      trackOperation(
-                        Promise.resolve().then(() =>
-                          contribution.subscribe(
-                            config,
-                            async (input) => {
-                              signal.throwIfAborted();
-                              await trigger(input);
-                            },
-                            signal,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                },
-              ),
-            );
-          },
-          listSteps: () => {
-            assertPermission("graphs.readContributions");
-            return requireGraphContributions().listSteps();
-          },
-          listTriggers: () => {
-            assertPermission("graphs.readContributions");
-            return requireGraphContributions().listTriggers();
-          },
-        },
-        scheduler: {
-          schedule: (id, runAt, callback) => {
-            assertPermission("scheduler.manage");
-            return stage(() =>
-              requireScheduler().schedule(manifest.id, id, runAt, (signal) =>
-                this.#operationContext.exit(() =>
-                  trackOperation(
-                    Promise.resolve(
-                      callback(
-                        AbortSignal.any([signal, controller.signal]),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-          scheduleCron: (id, expression, callback) => {
-            assertPermission("scheduler.manage");
-            return stage(() =>
-              requireScheduler().scheduleCron(
-                manifest.id,
-                id,
-                expression,
-                (signal) =>
-                  this.#operationContext.exit(() =>
-                    trackOperation(
-                      Promise.resolve(
-                        callback(
-                          AbortSignal.any([signal, controller.signal]),
-                        ),
-                      ),
-                    ),
-                  ),
-              ),
-            );
-          },
-          cancel: (id) => {
-            assertPermission("scheduler.manage");
-            return requireScheduler().cancel(manifest.id, id);
-          },
-        },
-        process: {
-          spawn: (command, args, spawnOptions) => {
-            assertOrdinaryContext();
-            assertPermission("subprocess:mcp");
-            const processes = requireProcesses();
-            const operation = this.#operationContext.getStore();
-            if (operation && !operation.active) {
-              throw new Error(
-                `Command ${operation.commandId} context is no longer active`,
-              );
-            }
-            return trackOperation(
-              Promise.resolve().then(() =>
-                processes.spawn(manifest.id, command, args, {
-                  ...(spawnOptions?.cwd !== undefined
-                    ? { cwd: spawnOptions.cwd }
-                    : {}),
-                  ...(spawnOptions?.env !== undefined
-                    ? { env: spawnOptions.env }
-                    : {}),
-                  ...(spawnOptions?.graceTimeoutMs !== undefined
-                    ? { graceTimeoutMs: spawnOptions.graceTimeoutMs }
-                    : {}),
-                  signal: AbortSignal.any([
-                    ...(spawnOptions?.signal ? [spawnOptions.signal] : []),
-                    ...(operation ? [operation.signal] : []),
-                    controller.signal,
-                  ]),
-                }),
-              ),
-            );
-          },
-        },
-        http: {
-          fetch: (input, init) => {
-            assertOrdinaryContext();
-            assertPermission("network:dynamic");
-            const network = requireHttp();
-            const operation = this.#operationContext.getStore();
-            if (operation && !operation.active) {
-              throw new Error(
-                `Command ${operation.commandId} context is no longer active`,
-              );
-            }
-            return trackOperation(
-              Promise.resolve().then(() =>
-                network.fetch(manifest.id, input, {
-                  ...(init ?? {}),
-                  signal: AbortSignal.any([
-                    ...(init?.signal ? [init.signal] : []),
-                    ...(input instanceof Request && input.signal
-                      ? [input.signal]
-                      : []),
-                    ...(operation ? [operation.signal] : []),
-                    controller.signal,
-                  ]),
-                }),
-              ),
-            );
-          },
-        },
-        channels: {
-          register: (adapter) => {
-            assertPermission("channels.register");
-            assertContribution("channel");
-            return stage(() =>
-              requireChannels().register(manifest.id, {
-                ...adapter,
-                ...(adapter.start
-                  ? {
-                      start: (startContext) =>
-                        trackOperation(
-                          Promise.resolve().then(() =>
-                            adapter.start?.({
-                              ...startContext,
-                              signal: AbortSignal.any([
-                                startContext.signal,
-                                controller.signal,
-                              ]),
-                            }),
-                          ),
-                        ),
-                    }
-                  : {}),
-                send: (request) =>
-                  trackOperation(
-                    Promise.resolve().then(() =>
-                      adapter.send({
-                        ...request,
-                        signal: AbortSignal.any([
-                          ...(request.signal ? [request.signal] : []),
-                          controller.signal,
-                        ]),
-                      }),
-                    ),
-                  ),
-              }),
-            );
-          },
-          send: (request) => {
-            assertPermission("channels.send");
-            const operation = this.#operationContext.getStore();
-            return trackOperation(
-              requireChannels().send(manifest.id, {
-                ...request,
-                signal: AbortSignal.any([
-                  ...(request.signal ? [request.signal] : []),
-                  ...(operation ? [operation.signal] : []),
-                  controller.signal,
-                ]),
-              }),
-            );
-          },
-        },
-        webSockets: {
-          connect: (url, connectOptions) => {
-            assertPermission("network:websocket");
-            const operation = this.#operationContext.getStore();
-            return trackOperation(
-              requireWebSockets().connect(manifest.id, url, {
-                ...(connectOptions ?? {}),
-                signal: AbortSignal.any([
-                  ...(connectOptions?.signal ? [connectOptions.signal] : []),
-                  ...(operation ? [operation.signal] : []),
-                  controller.signal,
-                ]),
-              }),
-            );
-          },
-        },
-        tls: {
-          connect: (connectOptions) => {
-            assertPermission("network:tls");
-            const operation = this.#operationContext.getStore();
-            return trackOperation(
-              requireTls().connect(manifest.id, {
-                ...connectOptions,
-                signal: AbortSignal.any([
-                  ...(connectOptions?.signal ? [connectOptions.signal] : []),
-                  ...(operation ? [operation.signal] : []),
-                  controller.signal,
-                ]),
-              }),
-            );
-          },
-        },
-        oauth: {
-          connect: (request, signal, accountId) => {
-            assertPermission("oauth.connect");
-            const operation = this.#operationContext.getStore();
-            return trackOperation(
-              requireOauth().connect(
-                manifest.id,
-                request,
-                AbortSignal.any([
-                  ...(signal ? [signal] : []),
-                  ...(operation ? [operation.signal] : []),
-                  controller.signal,
-                ]),
-                accountId,
-              ),
-            );
-          },
-          snapshot: (accountId) => {
-            assertPermission("oauth.connect");
-            return requireOauth().snapshot(manifest.id, accountId);
-          },
-          accessToken: (signal, accountId) => {
-            assertPermission("oauth.connect");
-            const operation = this.#operationContext.getStore();
-            return trackOperation(
-              requireOauth().accessToken(
-                manifest.id,
-                AbortSignal.any([
-                  ...(signal ? [signal] : []),
-                  ...(operation ? [operation.signal] : []),
-                  controller.signal,
-                ]),
-                accountId,
-              ),
-            );
-          },
-          disconnect: (accountId) => {
-            assertPermission("oauth.connect");
-            return trackOperation(
-              requireOauth().disconnect(manifest.id, accountId),
             );
           },
         },
@@ -1610,14 +1101,6 @@ export class PluginManager {
                 );
               },
             });
-          },
-        },
-        a2a: {
-          snapshot: () => {
-            assertContextActive();
-            assertPermission("a2a.read");
-            if (!this.#options.a2a) throw new Error("A2A service is unavailable");
-            return this.#options.a2a.snapshot();
           },
         },
         window: {
@@ -1760,11 +1243,11 @@ export class PluginManager {
             throw new CapabilityError(id, "permission", `requires ${required.join(" or ")}`);
           }
           checkCapabilityVersion(id, range);
-          const service = optionalServices[key];
-          if (service && !this.#options[service]) {
+          const service = services[key];
+          if (service === undefined) {
             throw new CapabilityError(id, "unavailable", "host did not install this service");
           }
-          return services[key];
+          return service as PluginCapabilities[K];
         },
       };
 
@@ -1803,13 +1286,12 @@ export class PluginManager {
       this.#options.models?.removePlugin(manifest.id);
       this.#options.prompts?.removePlugin(manifest.id);
       this.#options.memory?.removePlugin(manifest.id);
-      this.#options.http?.abortOwned(manifest.id);
       this.#options.scanners?.removePlugin(manifest.id);
-      this.#options.channels?.removePlugin(manifest.id);
-      this.#options.webSockets?.abortOwned(manifest.id);
-      this.#options.tls?.abortOwned(manifest.id);
-      this.#options.oauth?.abortOwned(manifest.id);
-      await this.#options.processes?.abortOwned(manifest.id);
+      try {
+        await this.#options.capabilities?.release?.(manifest.id);
+      } catch (failure) {
+        console.error(`[kernel] plugin ${manifest.id} resource cleanup failed`, failure);
+      }
       await this.#disposeAll(disposables);
       this.bus.removePlugin(manifest.id);
 
@@ -1947,23 +1429,16 @@ export class PluginManager {
     this.#options.prompts?.removePlugin(pluginId);
     this.#options.memory?.removePlugin(pluginId);
     this.#options.scanners?.removePlugin(pluginId);
-    this.#options.channels?.removePlugin(pluginId);
-    this.#options.graphContributions?.removePlugin(pluginId);
-    this.#options.scheduler?.cancelOwned(pluginId);
-    this.#options.http?.abortOwned(pluginId);
-    this.#options.webSockets?.abortOwned(pluginId);
-    this.#options.tls?.abortOwned(pluginId);
-    this.#options.oauth?.abortOwned(pluginId);
-    if (this.#options.processes) {
+    if (this.#options.capabilities?.release) {
       try {
         await withTimeout(
-          async () => this.#options.processes?.abortOwned(pluginId),
+          async () => this.#options.capabilities?.release?.(pluginId),
           Math.max(1, shutdownDeadline - Date.now()),
-          `Plugin ${pluginId} process cancellation`,
+          `Plugin ${pluginId} capability cleanup`,
         );
       } catch (error) {
         deactivationError = error;
-        console.error(`[kernel] plugin ${pluginId} processes did not stop`, error);
+        console.error(`[kernel] plugin ${pluginId} capabilities did not stop`, error);
       }
     }
     try {

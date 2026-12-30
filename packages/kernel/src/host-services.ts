@@ -1,5 +1,5 @@
 import type { ModelGateway } from "./model-gateway";
-import type { LoopStrategyContribution, PluginCapabilities, PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
+import type { LoopStrategyContribution, PluginCapabilities, AgentProfile, Disposable } from "@borg-agent/plugin-sdk";
 import type { ClassificationService } from "./classification-service";
 import type { CommandEventBus } from "./command-event-bus";
 import type { LoopManager } from "./loop-manager";
@@ -10,30 +10,32 @@ import type { SkillService } from "./skill-service";
 import type { TrustAuthorizer } from "./trust-authorizer";
 import type { WorkspaceService } from "./workspace-service";
 
-// Plugin identity is supplied by the kernel, never by the caller.
-type Owned<T> = {
-  [K in keyof T]: T[K] extends (...args: infer A) => infer R
-    ? (owner: string, ...args: A) => R
-    : never;
-};
-type Broker<K extends keyof PluginCapabilities> = Owned<PluginCapabilities[K]> & {
-  abortOwned(owner: string): void | Promise<void>;
-};
-type Graphs = PluginCapabilities["graphs"];
-export interface HostServices {
-  readonly personas?: PluginPersonas & { initialize(): Promise<void> };
-  readonly costs?: PluginCost;
-  readonly graphContributions?: Owned<Pick<Graphs, "registerStep" | "registerTrigger">> &
-    Pick<Graphs, "listSteps" | "listTriggers"> & { removePlugin(id: string): void };
-  readonly scheduler?: Owned<PluginCapabilities["scheduler"]> & { cancelOwned(id: string): void };
-  readonly processes?: Broker<"process">;
-  readonly sandbox?: PluginCapabilities["sandbox"];
-  readonly channels?: Owned<PluginCapabilities["channels"]> & { removePlugin(id: string): void };
-  readonly http?: Broker<"http">;
-  readonly webSockets?: Broker<"webSockets">;
-  readonly tls?: Broker<"tls">;
-  readonly oauth?: Broker<"oauth">;
-  readonly a2a?: PluginCapabilities["a2a"];
+/** Trusted host adapters use this scope to bind an API to one plugin lifetime. */
+export interface CapabilityScope {
+  readonly pluginId: string;
+  readonly signal: AbortSignal;
+  assertPermission(permission: string): void;
+  assertContribution(kind: string): void;
+  track<T extends Disposable>(resource: T): T;
+  trackOperation<T>(operation: Promise<T>): Promise<T>;
+  stage(factory: () => Disposable): Disposable;
+  outsideCommand<T>(operation: () => T): T;
+  currentCommand(): { readonly signal: AbortSignal; readonly active: boolean; readonly commandId: string } | undefined;
+}
+
+export type HostCapabilities = Partial<Pick<PluginCapabilities,
+  "cost" | "personas" | "graphs" | "channels" | "a2a" | "scheduler" |
+  "process" | "sandbox" | "http" | "webSockets" | "tls" | "oauth"
+>>;
+
+export interface CapabilityProvider {
+  bind(scope: CapabilityScope): HostCapabilities;
+  release?(pluginId: string): void | Promise<void>;
+}
+
+export interface AgentProfiles {
+  get(id: string): AgentProfile | undefined;
+  getDefault(): AgentProfile;
 }
 
 export interface HostServiceContext {
@@ -63,12 +65,15 @@ export type HostLoopStrategy = LoopStrategyContribution | {
 
 export interface HostModules {
   readonly strategies?: readonly HostLoopStrategy[];
-  readonly services: HostServices;
+  readonly profiles?: AgentProfiles;
+  readonly capabilities?: CapabilityProvider;
+  /** Called after the config store starts and before ordinary plugins can activate. */
+  initialize?(): Promise<void>;
   /** Connect modules which need the loop runner before activating plugins. */
   connect?(
     loops: Pick<LoopManager, "start" | "get" | "cancel" | "reportUsage">,
     models: Pick<ModelGateway, "subscribeUsage">,
-  ): Pick<HostServices, "a2a">;
+  ): void;
   start?(plugins: Pick<PluginManager, "isActive">): Promise<void>;
   /** Stop producers before draining runs, then close the remaining resources. */
   readonly beforeLoopShutdown?: readonly (() => unknown)[];

@@ -1,5 +1,9 @@
 import { codeAct, react } from "@borg/plugin-loop-strategies/service";
-import type { HostModules, HostServiceContext } from "@borg-agent/kernel";
+import {
+  createKernel, type CreateKernelOptions, type HostModules, type HostServiceContext, type Kernel,
+} from "@borg-agent/kernel";
+import { hostCapabilities } from "./capabilities";
+export { hostCapabilities, type HostServices } from "./capabilities";
 import type { Disposable } from "@borg-agent/plugin-sdk";
 import { A2AService, A2A_OWNER_PLUGIN_ID } from "@borg/plugin-a2a/service";
 import { GraphContributionRegistry } from "@borg/plugin-graphs/service";
@@ -16,8 +20,29 @@ import { WebSocketService } from "./websocket-service";
 
 export { A2AService, CommunicationService, ProcessSupervisor };
 
+interface DesktopServices {
+  readonly personas: PersonaService;
+  readonly costs: CostLedger;
+}
+
+export type DesktopKernel = Kernel & DesktopServices;
+
+export function createDesktopKernel(options: Omit<CreateKernelOptions, "modules">): DesktopKernel {
+  let desktop: DesktopServices | undefined;
+  const kernel = createKernel({
+    ...options,
+    modules(context) {
+      const modules = desktopModules(context);
+      desktop = { personas: modules.personas, costs: modules.costs };
+      return modules;
+    },
+  });
+  if (!desktop) throw new Error("Desktop services unavailable");
+  return Object.assign(kernel, desktop);
+}
+
 /** Full desktop host. Each kernel owns its own resources and subscriptions. */
-export function desktopModules(context: HostServiceContext): HostModules {
+export function desktopModules(context: HostServiceContext): HostModules & DesktopServices {
   const { bus, store, secrets, config, openExternal, skills, workspaces, hostVersion } = context;
   const personas = new PersonaService(store, context.fallbackPreferences);
   const costs = new CostLedger();
@@ -41,17 +66,26 @@ export function desktopModules(context: HostServiceContext): HostModules {
 
   return {
     strategies: [react, codeAct(sandbox)],
-    services: {
+    personas,
+    costs,
+    profiles: personas.profiles,
+    initialize: () => personas.initialize(),
+    capabilities: hostCapabilities({
       personas, scheduler, processes, http, channels, webSockets, tls, oauth,
       graphContributions: new GraphContributionRegistry(),
       costs,
       sandbox,
-    },
+      a2a: {
+        snapshot() {
+          if (!a2a) throw new Error("A2A service unavailable");
+          return a2a.snapshot();
+        },
+      },
+    }),
     connect(loops, models) {
       usage = models.subscribeUsage((event) => costs.record(event));
       projection = costs.subscribeRuns((event) => loops.reportUsage(event));
       a2a = new A2AService({ loops, personas, skills, workspaces, hostVersion });
-      return { a2a };
     },
     async start(plugins) {
       if (!plugins.isActive(A2A_OWNER_PLUGIN_ID)) return;

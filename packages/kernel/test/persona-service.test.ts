@@ -164,7 +164,7 @@ describe("PersonaService", () => {
       tools,
       {
         canInvokeTools: () => false,
-        profiles: personas,
+        profiles: personas.profiles,
         prompts,
         strategies: [react],
       },

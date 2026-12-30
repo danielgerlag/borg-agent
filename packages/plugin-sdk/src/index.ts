@@ -192,10 +192,23 @@ export function defineTool<
   return Object.freeze(tool);
 }
 
+/** Runtime view of an agent. Hosts own storage and product settings. */
+export interface AgentProfile {
+  readonly id: string;
+  readonly instructions: string;
+  readonly preferredModels: readonly string[];
+  readonly secondaryModels: readonly string[];
+  readonly allowedTools: readonly string[];
+  readonly skillIds: readonly string[];
+  readonly loopStrategy: string;
+  readonly toolExecutionMode?: string;
+  readonly archived?: boolean;
+}
+
 export interface ToolProviderScope {
   readonly runId: string;
   readonly ownerPluginId: string;
-  readonly persona?: Persona | undefined;
+  readonly persona?: AgentProfile | undefined;
   readonly personaId?: string | undefined;
   readonly sessionId?: string | undefined;
   readonly workspaceRoot?: string | undefined;

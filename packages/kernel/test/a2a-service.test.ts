@@ -49,7 +49,7 @@ async function createA2ARuntime(options?: {
     runtime.tools,
     {
       canInvokeTools: (pluginId) => pluginId === "kernel.loop" || pluginId === A2A_OWNER_PLUGIN_ID,
-      profiles: personas,
+      profiles: personas.profiles,
       strategies: [react],
     },
   );
@@ -263,7 +263,7 @@ describe("A2AService", () => {
       {
         canInvokeTools: (pluginId) =>
           pluginId === "kernel.loop" || pluginId === A2A_OWNER_PLUGIN_ID,
-        profiles: personas,
+        profiles: personas.profiles,
         workspaces,
         strategies: [react],
       },

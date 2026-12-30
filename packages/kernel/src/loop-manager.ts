@@ -1,5 +1,5 @@
 import { compactHistory, wrapCall } from "./loop-hooks";
-import type { HostLoopStrategy, HostServices } from "./host-services";
+import type { HostLoopStrategy, AgentProfiles } from "./host-services";
 import {
   loopEventSchema,
   loopRunSnapshotSchema,
@@ -9,7 +9,7 @@ import {
   type LoopRunSnapshot,
   type LoopStartInput,
 } from "@borg-agent/contracts";
-import type { Disposable, JsonValue, LoopStrategyContribution, ModelMessage } from "@borg-agent/plugin-sdk";
+import type { AgentProfile, Disposable, JsonValue, LoopStrategyContribution, ModelMessage } from "@borg-agent/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import {
   type ExecutionBinding,
@@ -45,8 +45,9 @@ interface LoopEventSubscription {
 }
 
 type ParsedLoopStartInput = ReturnType<typeof loopStartInputSchema.parse>;
-type ResolvedLoopStartInput = ParsedLoopStartInput & {
+type ResolvedLoopStartInput = Omit<ParsedLoopStartInput, "allowedTools"> & {
   readonly strategy: LoopStrategyContribution;
+  readonly profile: AgentProfile | undefined;
   readonly allowedTools: readonly string[];
   readonly additionalAllowedTools?: readonly string[] | undefined;
   readonly systemPrompt?: string | undefined;
@@ -68,7 +69,7 @@ function deepFreeze<T>(value: T): T {
 
 export interface LoopManagerOptions {
   readonly canInvokeTools?: (pluginId: string) => boolean;
-  readonly profiles?: HostServices["personas"];
+  readonly profiles?: AgentProfiles | undefined;
   readonly prompts?: PromptAssembler;
   readonly workspaces?: WorkspaceService;
   /** First provider is the default when neither the run nor the profile selects one. */
@@ -265,6 +266,7 @@ export class LoopManager {
     const input: ResolvedLoopStartInput = {
       ...parsedInput,
       strategy,
+      profile: persona,
       personaId: persona?.id ?? parsedInput.personaId,
       providerId:
         parsedInput.providerId ??
@@ -512,9 +514,7 @@ export class LoopManager {
       const workspace = input.sessionId
         ? this.options.workspaces?.get(run.ownerPluginId, input.sessionId)
         : undefined;
-      const persona = input.personaId
-        ? this.options.profiles?.get(input.personaId)
-        : undefined;
+      const persona = input.profile;
       run.toolPolicy = this.tools.registerRunPolicy(
         run.snapshot.id,
         run.ownerPluginId,

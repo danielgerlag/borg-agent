@@ -291,8 +291,9 @@ describe("createKernel", () => {
     });
     await kernel.start();
 
-    expect(kernel.personas).toBeUndefined();
-    expect(kernel.costs).toBeUndefined();
+    expect(kernel.profiles).toBeUndefined();
+    expect(kernel).not.toHaveProperty("personas");
+    expect(kernel).not.toHaveProperty("costs");
     expect(kernel.plugins.getActivePluginIds()).toEqual([
       "test.config",
       "test.secrets",
