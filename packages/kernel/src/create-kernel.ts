@@ -265,7 +265,6 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     executions,
     scanners,
     authorizer,
-    costs,
     options: {
       fallbackPreferences,
     },
@@ -277,7 +276,6 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     models,
     executions,
     tools,
-    costs,
     {
       canInvokeTools: (pluginId) => pluginId === "kernel.loop" ||
         installedPlugins?.hasPermission(pluginId, "tools.invoke") === true,
@@ -304,7 +302,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     workspaces,
     scanners,
     ...modules?.services,
-    ...modules?.connect?.(loops),
+    ...modules?.connect?.(loops, models),
     executionResultFlow: (pluginId, subject) => {
       if (detachedResults) {
         return detachedResults.some(

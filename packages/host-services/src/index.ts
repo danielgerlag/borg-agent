@@ -20,6 +20,7 @@ export { A2AService, CommunicationService, ProcessSupervisor };
 export function desktopModules(context: HostServiceContext): HostModules {
   const { bus, store, secrets, config, openExternal, skills, workspaces, hostVersion } = context;
   const personas = new PersonaService(store, context.fallbackPreferences);
+  const costs = new CostLedger();
   const scheduler = new SchedulerCore();
   const sandbox = new SandboxFactory();
   const processes = new ProcessSupervisor();
@@ -34,6 +35,8 @@ export function desktopModules(context: HostServiceContext): HostModules {
     ...(openExternal ? { openExternal } : {}),
   });
   let a2a: A2AService | undefined;
+  let usage: Disposable | undefined;
+  let projection: Disposable | undefined;
   let watch: Disposable | undefined;
 
   return {
@@ -41,10 +44,12 @@ export function desktopModules(context: HostServiceContext): HostModules {
     services: {
       personas, scheduler, processes, http, channels, webSockets, tls, oauth,
       graphContributions: new GraphContributionRegistry(),
-      costs: new CostLedger(),
+      costs,
       sandbox,
     },
-    connect(loops) {
+    connect(loops, models) {
+      usage = models.subscribeUsage((event) => costs.record(event));
+      projection = costs.subscribeRuns((event) => loops.reportUsage(event));
       a2a = new A2AService({ loops, personas, skills, workspaces, hostVersion });
       return { a2a };
     },
@@ -72,6 +77,8 @@ export function desktopModules(context: HostServiceContext): HostModules {
       () => oauth.shutdown(),
       () => webSockets.shutdown(),
       () => http.shutdown(),
+      () => usage?.dispose(),
+      () => projection?.dispose(),
     ],
   };
 }

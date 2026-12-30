@@ -1,4 +1,4 @@
-import type { CostSummary, UsageRecord } from "@borg-agent/contracts";
+import type { ModelGateway } from "./model-gateway";
 import type { LoopStrategyContribution, PluginCapabilities, PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
 import type { ClassificationService } from "./classification-service";
 import type { CommandEventBus } from "./command-event-bus";
@@ -20,15 +20,9 @@ type Broker<K extends keyof PluginCapabilities> = Owned<PluginCapabilities[K]> &
   abortOwned(owner: string): void | Promise<void>;
 };
 type Graphs = PluginCapabilities["graphs"];
-export interface UsageSink extends PluginCost {
-  record(usage: UsageRecord): unknown;
-  list(runId: string): readonly UsageRecord[];
-  totalForRun(runId: string): CostSummary;
-}
-
 export interface HostServices {
   readonly personas?: PluginPersonas & { initialize(): Promise<void> };
-  readonly costs?: UsageSink;
+  readonly costs?: PluginCost;
   readonly graphContributions?: Owned<Pick<Graphs, "registerStep" | "registerTrigger">> &
     Pick<Graphs, "listSteps" | "listTriggers"> & { removePlugin(id: string): void };
   readonly scheduler?: Owned<PluginCapabilities["scheduler"]> & { cancelOwned(id: string): void };
@@ -71,7 +65,10 @@ export interface HostModules {
   readonly strategies?: readonly HostLoopStrategy[];
   readonly services: HostServices;
   /** Connect modules which need the loop runner before activating plugins. */
-  connect?(loops: Pick<LoopManager, "start" | "get" | "cancel">): Pick<HostServices, "a2a">;
+  connect?(
+    loops: Pick<LoopManager, "start" | "get" | "cancel" | "reportUsage">,
+    models: Pick<ModelGateway, "subscribeUsage">,
+  ): Pick<HostServices, "a2a">;
   start?(plugins: Pick<PluginManager, "isActive">): Promise<void>;
   /** Stop producers before draining runs, then close the remaining resources. */
   readonly beforeLoopShutdown?: readonly (() => unknown)[];

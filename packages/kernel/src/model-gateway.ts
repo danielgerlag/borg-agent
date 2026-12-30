@@ -1,4 +1,3 @@
-import type { HostServices } from "./host-services";
 import {
   executionIdSchema,
   executionSecuritySummarySchema,
@@ -18,6 +17,7 @@ import {
   type ModelOperationKey,
   type ModelToolDefinition,
   type ModelUsage,
+  type UsageRecord,
   type Persona,
   type ProviderEgress,
   type ReleasedModelCompletion,
@@ -368,7 +368,6 @@ export interface ModelGatewayDependencies {
   readonly executions: ModelGatewayExecutionPort;
   readonly scanners: ModelGatewayScannerPort;
   readonly authorizer: ModelGatewayAuthorizerPort;
-  readonly costs: HostServices["costs"];
   readonly options?: ModelGatewayOptions;
 }
 
@@ -439,6 +438,7 @@ export class ModelProviderFailedError extends Error {
 }
 
 export class ModelGateway {
+  readonly #usageListeners = new Set<(usage: UsageRecord) => void>();
   readonly #providers = new Map<string, RegisteredProvider>();
   readonly #revokedRegistrationIds = new Set<string>();
   readonly #fallbackPreferences: readonly string[];
@@ -451,6 +451,12 @@ export class ModelGateway {
     this.#maxHeldOutputBytes =
       dependencies.options?.maxHeldOutputBytes ??
       DEFAULT_MAX_HELD_OUTPUT_BYTES;
+  }
+
+  /** Only live dispatches emit usage, including billable partial results. */
+  subscribeUsage(listener: (usage: UsageRecord) => void): Disposable {
+    this.#usageListeners.add(listener);
+    return { dispose: () => { this.#usageListeners.delete(listener); } };
   }
 
   registerProvider(
@@ -932,7 +938,7 @@ export class ModelGateway {
       async (error: unknown) => {
         if (permitState.value === "dispatched") {
           if (latestPartialUsage) {
-            this.#recordUsage({
+            this.#emitUsage({
               executionId: request.executionId,
               operationKey: request.operationKey,
               providerId: target.providerId,
@@ -990,7 +996,7 @@ export class ModelGateway {
         failedAt: new Date().toISOString(),
         usage: result.usage,
       });
-      this.#recordUsage({
+      this.#emitUsage({
         executionId: request.executionId,
         operationKey: request.operationKey,
         providerId: target.providerId,
@@ -1008,7 +1014,7 @@ export class ModelGateway {
       signal.aborted ||
       this.#providers.get(registration.provider.id) !== registration
     ) {
-      this.#recordUsage({
+      this.#emitUsage({
         executionId: request.executionId,
         operationKey: request.operationKey,
         providerId: target.providerId,
@@ -1044,7 +1050,7 @@ export class ModelGateway {
         failedAt: new Date().toISOString(),
         usage: result.usage,
       });
-      this.#recordUsage({
+      this.#emitUsage({
         executionId: request.executionId,
         operationKey: request.operationKey,
         providerId: target.providerId,
@@ -1075,7 +1081,7 @@ export class ModelGateway {
         usage: result.usage,
       });
     await this.dependencies.journal.save(outputPending);
-    this.#recordUsage({
+    this.#emitUsage({
       executionId: request.executionId,
       operationKey: request.operationKey,
       providerId: target.providerId,
@@ -1327,7 +1333,7 @@ export class ModelGateway {
     };
   }
 
-  #recordUsage(input: {
+  #emitUsage(input: {
     readonly executionId: ExecutionId;
     readonly operationKey: ModelOperationKey;
     readonly providerId: string;
@@ -1335,7 +1341,8 @@ export class ModelGateway {
     readonly usage: ModelUsage;
     readonly runId?: string;
   }): void {
-    this.dependencies.costs?.record({
+    if (!this.#usageListeners.size) return;
+    const event = Object.freeze({
       providerId: input.providerId,
       modelId: input.modelId,
       ...input.usage,
@@ -1344,6 +1351,15 @@ export class ModelGateway {
       executionId: input.executionId,
       operationKey: input.operationKey,
     });
+    for (const listener of this.#usageListeners) {
+      try {
+        void Promise.resolve(listener(event)).catch((error: unknown) =>
+          console.error("[kernel] usage observer failed", error),
+        );
+      } catch (error) {
+        console.error("[kernel] usage observer failed", error);
+      }
+    }
   }
 
   #releaseBlockReason(

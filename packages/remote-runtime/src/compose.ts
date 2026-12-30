@@ -348,8 +348,8 @@ export async function composeRuntime(options: {
     executions,
     scanners,
     authorizer,
-    costs,
   });
+  models.subscribeUsage((event) => costs.record(event));
   const personas = new PersonaService(store);
   await personas.initialize();
   const prompts = new PromptAssembler(personas);
@@ -437,7 +437,6 @@ export async function composeRuntime(options: {
     models,
     executions,
     tools,
-    costs,
     {
       canInvokeTools: () => true,
       profiles: personas,
@@ -446,5 +445,6 @@ export async function composeRuntime(options: {
       strategies: [react],
     },
   );
+  costs.subscribeRuns((event) => loops.reportUsage(event));
   return { loops, personas, workspaces };
 }

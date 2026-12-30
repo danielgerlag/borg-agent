@@ -116,6 +116,10 @@ export const minimalDistribution = defineDistribution({
 });
 ```
 
+## Usage events
+
+`models.subscribeUsage(listener)` receives an immutable record per billable dispatch. A replay emits no new record. The usage plugin accumulates amounts by currency and forwards run totals to `loops.reportUsage`. This keeps late charges visible after cancellation without reopening a run. Hosts can omit both subscriptions or supply their own accounting.
+
 ## Loop strategies and context
 
 A run accepts `maxTurns` from 1 to 128 and defaults to 8. Each model round counts once, including any resulting tool calls. The optional `maxHistoryMessages` (1 to 10,000) is a soft window for previous messages. The system instructions, current request and latest complete action survive compaction. A group of tool results stays with its assistant call. Unset the window to retain all history.

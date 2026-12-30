@@ -47,7 +47,6 @@ async function createA2ARuntime(options?: {
     runtime.models,
     runtime.executions,
     runtime.tools,
-    runtime.costs,
     {
       canInvokeTools: (pluginId) => pluginId === "kernel.loop" || pluginId === A2A_OWNER_PLUGIN_ID,
       profiles: personas,
@@ -261,7 +260,6 @@ describe("A2AService", () => {
       security.models,
       security.executions,
       security.tools,
-      security.costs,
       {
         canInvokeTools: (pluginId) =>
           pluginId === "kernel.loop" || pluginId === A2A_OWNER_PLUGIN_ID,

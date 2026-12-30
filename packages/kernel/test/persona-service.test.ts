@@ -142,7 +142,7 @@ describe("PersonaService", () => {
     const personas = createService();
     await personas.initialize();
     const prompts = new PromptAssembler(personas);
-    const { costs, executions, models, tools } = createSecurityRuntime();
+    const { executions, models, tools } = createSecurityRuntime();
     const complete: LlmProviderContribution["complete"] = vi.fn(
       async (_request, permit) => {
         await permit.commit();
@@ -162,7 +162,6 @@ describe("PersonaService", () => {
       models,
       executions,
       tools,
-      costs,
       {
         canInvokeTools: () => false,
         profiles: personas,

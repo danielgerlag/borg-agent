@@ -244,7 +244,7 @@ export declare class ExecutionSecurityService {
 }
 
 // dist/host-services.d.ts
-import type { CostSummary, UsageRecord } from "@borg-agent/contracts";
+import type { ModelGateway } from "./model-gateway";
 import type { LoopStrategyContribution, PluginCapabilities, PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
 import type { ClassificationService } from "./classification-service";
 import type { CommandEventBus } from "./command-event-bus";
@@ -262,16 +262,11 @@ type Broker<K extends keyof PluginCapabilities> = Owned<PluginCapabilities[K]> &
     abortOwned(owner: string): void | Promise<void>;
 };
 type Graphs = PluginCapabilities["graphs"];
-export interface UsageSink extends PluginCost {
-    record(usage: UsageRecord): unknown;
-    list(runId: string): readonly UsageRecord[];
-    totalForRun(runId: string): CostSummary;
-}
 export interface HostServices {
     readonly personas?: PluginPersonas & {
         initialize(): Promise<void>;
     };
-    readonly costs?: UsageSink;
+    readonly costs?: PluginCost;
     readonly graphContributions?: Owned<Pick<Graphs, "registerStep" | "registerTrigger">> & Pick<Graphs, "listSteps" | "listTriggers"> & {
         removePlugin(id: string): void;
     };
@@ -318,7 +313,7 @@ export interface HostModules {
     readonly strategies?: readonly HostLoopStrategy[];
     readonly services: HostServices;
     /** Connect modules which need the loop runner before activating plugins. */
-    connect?(loops: Pick<LoopManager, "start" | "get" | "cancel">): Pick<HostServices, "a2a">;
+    connect?(loops: Pick<LoopManager, "start" | "get" | "cancel" | "reportUsage">, models: Pick<ModelGateway, "subscribeUsage">): Pick<HostServices, "a2a">;
     start?(plugins: Pick<PluginManager, "isActive">): Promise<void>;
     /** Stop producers before draining runs, then close the remaining resources. */
     readonly beforeLoopShutdown?: readonly (() => unknown)[];
@@ -354,7 +349,7 @@ export { ApprovalGrantStore, type ApprovalDuration, type ApprovalGrantKey, } fro
 export { TrustAuthorizer, type AuthorizationRequest, type AuthorizationResult, type ClassificationCommitment, } from "./trust-authorizer";
 export { WorkspaceService, type WorkspaceFile, type WorkspaceHandle, } from "./workspace-service";
 export type { WorkspaceImportResult, WorkspacePreview, } from "@borg-agent/contracts";
-export type { HostLoopStrategy, HostModules, HostServiceContext, HostServices, UsageSink } from "./host-services";
+export type { HostLoopStrategy, HostModules, HostServiceContext, HostServices } from "./host-services";
 
 // dist/interaction-service.d.ts
 import { type FeedbackAnswer, type InteractionResponse, type PendingInteraction } from "@borg-agent/contracts";
@@ -426,9 +421,8 @@ export declare class LoopManager {
     readonly models: ModelGateway;
     readonly executions: ExecutionSecurityService;
     readonly tools: ToolService;
-    readonly costs: HostServices["costs"];
     private readonly options;
-    constructor(models: ModelGateway, executions: ExecutionSecurityService, tools: ToolService, costs: HostServices["costs"], options?: LoopManagerOptions);
+    constructor(models: ModelGateway, executions: ExecutionSecurityService, tools: ToolService, options?: LoopManagerOptions);
     registerStrategy(pluginId: string, contribution: LoopStrategyContribution): Disposable;
     start(candidate: LoopStartInput, ownerPluginId?: string, ownerSignal?: AbortSignal, toolInvocationAllowed?: boolean): Promise<LoopRunSnapshot>;
     get(runId: string, requesterPluginId?: string): LoopRunSnapshot | undefined;
@@ -441,6 +435,10 @@ export declare class LoopManager {
     shutdown(): void;
     subscribe(subscriber: (snapshot: LoopRunSnapshot) => void | Promise<void>): Disposable;
     subscribeRun(runId: string, requesterPluginId: string, subscriber: (event: LoopEvent) => void | Promise<void>): Disposable;
+    /** Apply a host projection, including late usage for terminal runs. */
+    reportUsage(event: Omit<Extract<LoopEvent, {
+        type: "usage";
+    }>, "timestamp" | "type">): void;
 }
 
 // dist/memory-facade.d.ts
@@ -455,8 +453,7 @@ export declare class MemoryFacade {
 }
 
 // dist/model-gateway.d.ts
-import type { HostServices } from "./host-services";
-import { modelOperationKeySchema, providerEgressSchema, type ChannelCapacity, type DataClassification, type ExecutionId, type ExecutionObservationInput, type ExecutionSecuritySummary, type ModelOperationKey, type Persona, type ProviderEgress, type ReleasedModelCompletion } from "@borg-agent/contracts";
+import { modelOperationKeySchema, providerEgressSchema, type ChannelCapacity, type DataClassification, type ExecutionId, type ExecutionObservationInput, type ExecutionSecuritySummary, type ModelOperationKey, type UsageRecord, type Persona, type ProviderEgress, type ReleasedModelCompletion } from "@borg-agent/contracts";
 import { z, type Disposable, type LlmProviderContribution } from "@borg-agent/plugin-sdk";
 import { StoreFacade } from "./persistence";
 export { modelOperationKeySchema, providerEgressSchema, type ProviderEgress, };
@@ -760,7 +757,6 @@ export interface ModelGatewayDependencies {
     readonly executions: ModelGatewayExecutionPort;
     readonly scanners: ModelGatewayScannerPort;
     readonly authorizer: ModelGatewayAuthorizerPort;
-    readonly costs: HostServices["costs"];
     readonly options?: ModelGatewayOptions;
 }
 export interface ModelGatewayPrincipal {
@@ -796,6 +792,8 @@ export declare class ModelGateway {
     #private;
     readonly dependencies: ModelGatewayDependencies;
     constructor(dependencies: ModelGatewayDependencies);
+    /** Only live dispatches emit usage, including billable partial results. */
+    subscribeUsage(listener: (usage: UsageRecord) => void): Disposable;
     registerProvider(ownerPluginIdCandidate: unknown, candidate: unknown, options?: ProviderRegistrationOptions): Disposable;
     removePlugin(ownerPluginId: string): void;
     listModels(): readonly {

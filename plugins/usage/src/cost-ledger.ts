@@ -3,6 +3,7 @@ import {
   usageRecordSchema,
   type CostSummary,
   type UsageRecord,
+  type LoopEvent,
 } from "@borg-agent/contracts";
 import { randomUUID } from "node:crypto";
 import type { Disposable } from "@borg-agent/plugin-sdk";
@@ -12,7 +13,16 @@ export interface CostRecord extends UsageRecord {
   readonly createdAt: string;
 }
 
+type RunUsage = Omit<Extract<LoopEvent, { type: "usage" }>, "timestamp" | "type">;
+
 export class CostLedger {
+  readonly #runListeners = new Set<(event: RunUsage) => void>();
+
+  subscribeRuns(listener: (event: RunUsage) => void): Disposable {
+    this.#runListeners.add(listener);
+    return { dispose: () => { this.#runListeners.delete(listener); } };
+  }
+
   readonly #records: CostRecord[] = [];
   readonly #subscribers = new Map<
     symbol,
@@ -28,6 +38,11 @@ export class CostLedger {
     });
     this.#records.push(record);
     this.#publish();
+    if (record.runId && this.#runListeners.size) {
+      const { amountsByCurrency, ...tokens } = this.totalForRun(record.runId);
+      const event = { runId: record.runId, ...tokens, costsByCurrency: amountsByCurrency };
+      for (const listener of this.#runListeners) listener(event);
+    }
     return record;
   }
 

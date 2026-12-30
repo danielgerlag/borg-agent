@@ -94,7 +94,6 @@ export class LoopManager {
     readonly models: ModelGateway,
     readonly executions: ExecutionSecurityService,
     readonly tools: ToolService,
-    readonly costs: HostServices["costs"],
     private readonly options: LoopManagerOptions = {},
   ) {
     this.#defaultStrategy = options.strategies?.[0]?.id;
@@ -609,6 +608,9 @@ export class LoopManager {
         }
         providerId = completion.providerId;
         modelId = completion.modelId;
+        if (providerId !== run.snapshot.providerId || modelId !== run.snapshot.modelId) {
+          this.#update(run, { providerId, modelId });
+        }
         await this.#waitAtSafePoint(run);
         if (completion.content && !streamed) {
           this.#emit({
@@ -623,7 +625,6 @@ export class LoopManager {
           providerId,
           modelId,
         });
-        this.#refreshUsage(run, completion.providerId, completion.modelId);
 
         const decision = await strategy.decide(context, Object.freeze({
           content: completion.content,
@@ -729,7 +730,6 @@ export class LoopManager {
       }
       throw new Error(`${strategy.id} loop exceeded its ${maxTurns}-turn budget`);
     } catch (error) {
-      this.#refreshUsage(run, providerId, modelId);
       if (run.controller.signal.aborted) {
         if (run.snapshot.status !== "cancelled") {
           this.#update(run, { status: "cancelled", error: "Cancelled" });
@@ -776,62 +776,17 @@ export class LoopManager {
     });
   }
 
-  #refreshUsage(
-    run: LoopRun,
-    providerId?: string,
-    modelId?: string,
-  ): void {
-    if (!this.costs) return;
-    const totals = this.costs.totalForRun(run.snapshot.id);
-    const records = this.costs.list(run.snapshot.id);
-    if (records.length === 0) {
-      return;
-    }
-    const latest = records.at(-1);
-    const resolvedProviderId = providerId ?? latest?.providerId;
-    const resolvedModelId = modelId ?? latest?.modelId;
-    if (
-      run.snapshot.inputTokens === totals.inputTokens &&
-      run.snapshot.outputTokens === totals.outputTokens &&
-      run.snapshot.cachedInputTokens === totals.cachedInputTokens &&
-      run.snapshot.cacheWriteTokens === totals.cacheWriteTokens &&
-      JSON.stringify(run.snapshot.costsByCurrency) ===
-        JSON.stringify(totals.amountsByCurrency) &&
-      run.snapshot.providerId === resolvedProviderId &&
-      run.snapshot.modelId === resolvedModelId
-    ) {
-      return;
-    }
-    const usagePatch = {
-      providerId: resolvedProviderId,
-      modelId: resolvedModelId,
-      inputTokens: totals.inputTokens,
-      outputTokens: totals.outputTokens,
-      cachedInputTokens: totals.cachedInputTokens,
-      cacheWriteTokens: totals.cacheWriteTokens,
-      costsByCurrency: totals.amountsByCurrency,
-    };
-    if (["completed", "failed", "cancelled"].includes(run.snapshot.status)) {
-      run.snapshot = Object.freeze(
-        loopRunSnapshotSchema.parse({
-          ...run.snapshot,
-          ...usagePatch,
-          updatedAt: new Date().toISOString(),
-        }),
-      );
-      this.#publish(run.snapshot);
-    } else {
-      this.#update(run, usagePatch);
-    }
-    this.#emit({
-      type: "usage",
-      runId: run.snapshot.id,
-      inputTokens: totals.inputTokens,
-      outputTokens: totals.outputTokens,
-      cachedInputTokens: totals.cachedInputTokens,
-      cacheWriteTokens: totals.cacheWriteTokens,
-      costsByCurrency: totals.amountsByCurrency,
-    });
+  /** Apply a host projection, including late usage for terminal runs. */
+  reportUsage(event: Omit<Extract<LoopEvent, { type: "usage" }>, "timestamp" | "type">): void {
+    const { runId, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, costsByCurrency } = event;
+    const run = this.#runs.get(runId);
+    if (!run) return;
+    const patch = { inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, costsByCurrency };
+    run.snapshot = Object.freeze(loopRunSnapshotSchema.parse({
+      ...run.snapshot, ...patch, updatedAt: new Date().toISOString(),
+    }));
+    this.#publish(run.snapshot);
+    this.#emit({ type: "usage", runId, ...patch });
   }
 
   #belongsToActiveTool(

@@ -71,9 +71,10 @@ function createLoopRuntime(
 ) {
   const runtime = createSecurityRuntime();
   const loops = new LoopManager(
-    runtime.models, runtime.executions, runtime.tools, runtime.costs,
+    runtime.models, runtime.executions, runtime.tools,
     { ...(canInvokeTools && { canInvokeTools }), strategies: [react] },
   );
+  runtime.costs.subscribeRuns((event) => loops.reportUsage(event));
   return { ...runtime, loops };
 }
 
@@ -205,9 +206,9 @@ describe("LoopManager", () => {
   });
 
   it("only enables a trusted execution strategy for its profile and workspace", async () => {
-    const { models, executions, tools, costs } = createSecurityRuntime();
+    const { models, executions, tools } = createSecurityRuntime();
     const sandbox = { run: vi.fn() };
-    const loops = new LoopManager(models, executions, tools, costs, {
+    const loops = new LoopManager(models, executions, tools, {
       strategies: [codeAct(sandbox)],
     });
     await expect(loops.start(loopStartInput("no-profile", { prompt: "run" })))
@@ -469,7 +470,6 @@ describe("LoopManager", () => {
       runtime.models,
       executions,
       runtime.tools,
-      runtime.costs,
     );
     const input = loopStartInput("cancel-during-security-bind", {
       prompt: "cancel during setup",
@@ -1248,7 +1248,6 @@ describe("LoopManager", () => {
       runtime.models,
       runtime.executions,
       runtime.tools,
-      runtime.costs,
       {
         canInvokeTools: () => false,
         profiles: personas,
@@ -1321,7 +1320,6 @@ describe("LoopManager", () => {
       runtime.models,
       runtime.executions,
       runtime.tools,
-      runtime.costs,
       {
         canInvokeTools: () => false,
         profiles: personas,

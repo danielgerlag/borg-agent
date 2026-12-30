@@ -390,8 +390,8 @@ function createHarness(options: HarnessOptions = {}) {
     executions: { summary: snapshot, observe, commitIfCurrent },
     scanners: { scan },
     authorizer: { authorize },
-    costs,
   });
+  gateway.subscribeUsage((event) => costs.record(event));
 
   return {
     authorize,
@@ -1106,6 +1106,27 @@ describe("ModelGateway output release", () => {
     });
   });
 
+  it("isolates and unsubscribes usage observers without changing the released result", async () => {
+    const { gateway } = createHarness();
+    const removed = vi.fn();
+    const received = vi.fn();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await gateway.subscribeUsage(removed).dispose();
+      gateway.subscribeUsage(() => { throw new Error("offline"); });
+      gateway.subscribeUsage(received);
+      registerProvider(gateway, successfulProvider("released"));
+      await expect(gateway.complete(PRINCIPAL, modelRequest(), new AbortController().signal))
+        .resolves.toMatchObject({ content: "released" });
+      expect(removed).not.toHaveBeenCalled();
+      expect(received).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(USAGE));
+      expect(Object.isFrozen(received.mock.calls[0]?.[0])).toBe(true);
+      expect(log).toHaveBeenCalledWith("[kernel] usage observer failed", expect.any(Error));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("collects successful usage exactly once", async () => {
     const harness = createHarness();
     const recordUsage = vi.spyOn(harness.costs, "record");
@@ -1168,9 +1189,9 @@ describe("ModelGateway output release", () => {
       },
       scanners: { scan: base.scan },
       authorizer: { authorize: base.authorize },
-      costs: base.costs,
       options: { maxHeldOutputBytes: 16 },
     });
+    gateway.subscribeUsage((event) => base.costs.record(event));
     registerProvider(
       gateway,
       successfulProvider("content larger than sixteen bytes"),

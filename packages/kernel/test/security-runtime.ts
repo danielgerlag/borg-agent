@@ -96,9 +96,9 @@ export function createSecurityRuntime(
     executions,
     scanners,
     authorizer,
-    costs,
     options,
   });
+  models.subscribeUsage((event) => costs.record(event));
 
   return {
     authorizer,

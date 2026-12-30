@@ -164,8 +164,8 @@ function createModelRuntime() {
     executions,
     scanners,
     authorizer,
-    costs,
   });
+  models.subscribeUsage((event) => costs.record(event));
   return { costs, executions, interactions, models, tools };
 }
 
@@ -1295,7 +1295,7 @@ describe("PluginManager", () => {
 
   it("does not start a loop after its owning command times out", async () => {
     const bus = new CommandEventBus();
-    const { costs, executions, models, tools } = createModelRuntime();
+    const { executions, models, tools } = createModelRuntime();
     const complete: LlmProviderContribution["complete"] = vi.fn(
       async (_request, permit) => {
         await permit.commit();
@@ -1311,7 +1311,7 @@ describe("PluginManager", () => {
       egress: TEST_PROVIDER_EGRESS,
       complete,
     });
-    const loops = new LoopManager(models, executions, tools, costs, { strategies: [react] });
+    const loops = new LoopManager(models, executions, tools, { strategies: [react] });
     const startLater = defineCommand({
       id: "test.start-later",
       input: z.object({}).strict(),
@@ -1370,9 +1370,9 @@ describe("PluginManager", () => {
 
   it("detaches a started loop from its completed command context", async () => {
     const bus = new CommandEventBus();
-    const { costs, executions, models, tools } = createModelRuntime();
+    const { executions, models, tools } = createModelRuntime();
     const advertisedTools = vi.fn<(toolIds: readonly string[]) => void>();
-    const loops = new LoopManager(models, executions, tools, costs, { strategies: [react] });
+    const loops = new LoopManager(models, executions, tools, { strategies: [react] });
     const http = new NetworkService({
       fetch: vi.fn(async () => new Response("ok")),
     });
