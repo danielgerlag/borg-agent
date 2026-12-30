@@ -1,3 +1,4 @@
+import { desktopModules } from "../../host-services/src";
 import { modelOperationKeySchema } from "@borg-agent/contracts";
 import type { PluginContext } from "@borg-agent/plugin-sdk";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -349,6 +350,7 @@ describe("createKernel distribution", () => {
     const optionalActivate = vi.fn();
     const extraActivate = vi.fn();
     kernel = createKernel({
+      modules: desktopModules,
       plugins: [
         sourceFor({
           id: "example.extra",
@@ -426,7 +428,7 @@ describe("createKernel distribution", () => {
     });
     await kernel.start();
 
-    expect(kernel.personas.getDefault().preferredModels).toEqual(minimalDistribution.defaults.models);
+    expect(kernel.personas?.getDefault().preferredModels).toEqual(minimalDistribution.defaults.models);
     expect(extraActivate).not.toHaveBeenCalled();
     expect(optionalActivate).not.toHaveBeenCalled();
     expect(kernel.plugins.getActivePluginIds()).toEqual([

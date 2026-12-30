@@ -1,6 +1,8 @@
 import { z } from "@borg-agent/plugin-sdk";
 import { describe, expect, it } from "vitest";
-import { GraphContributionRegistry } from "../src";
+import {
+  GraphContributionRegistry,
+} from "../../../plugins/graphs/src/graph-contribution-registry";
 
 describe("GraphContributionRegistry", () => {
   it("registers, lists, and removes plugin-owned graph contributions", () => {

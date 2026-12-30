@@ -7,7 +7,8 @@
   "types": "dist/main.d.ts",
   "exports": {
     "./main": "./dist/main.js",
-    "./ui": "./src/ui.tsx"
+    "./ui": "./src/ui.tsx",
+    "./service": "./dist/persona-service.js"
   },
   "borg": {
     "id": "borg.personas",
@@ -20,7 +21,8 @@
     "@borg-agent/plugin-sdk": "workspace:*",
     "@borg/ui-kit": "workspace:*",
     "lucide-solid": "^1.34.0",
-    "solid-js": "^1.9.15"
+    "solid-js": "^1.9.15",
+    "@borg-agent/kernel": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.main.json",

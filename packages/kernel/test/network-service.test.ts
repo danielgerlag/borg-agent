@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NetworkService } from "../src";
+import { NetworkService } from "../../host-services/src/network-service";
 
 describe("NetworkService", () => {
   const services: NetworkService[] = [];

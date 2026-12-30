@@ -23,31 +23,31 @@ import {
   z,
 } from "@borg-agent/plugin-sdk";
 import { describe, expect, it, vi } from "vitest";
+import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
+import { NetworkService } from "../../host-services/src/network-service";
+import { OAuthService } from "../../host-services/src/oauth-service";
+import { PersonaService } from "../../../plugins/personas/src/persona-service";
+import { ProcessSupervisor } from "../../../plugins/sandbox/src/process-supervisor";
+import { TlsService } from "../../host-services/src/tls-service";
 import {
   CommandEventBus,
   CommandInvocationError,
   ConfigFacade,
-  CostLedger,
   DurableModelCallJournal,
   ExecutionSecurityService,
   InteractionService,
   LoopManager,
   ModelGateway,
-  NetworkService,
-  OAuthService,
-  PersonaService,
   PluginManager,
   PersistenceRegistry,
   PLUGIN_ENABLEMENT_NAMESPACE,
   pluginEnablementSchema,
-  ProcessSupervisor,
   ScannerRegistry,
   satisfiesBorgEngine,
   SecretFacade,
   StoreFacade,
   ToolService,
   TrustAuthorizer,
-  TlsService,
   type PluginSource,
 } from "../src";
 
@@ -254,7 +254,7 @@ describe("PluginManager", () => {
       id: "test.capabilities",
       version: "0.1.0",
       engines: { borg: "^0.1.0" },
-      permissions: ["cost.read"],
+      permissions: ["cost.read", "sandbox.run"],
       main: "test.capabilities/main",
       contributes: {},
     };
@@ -269,6 +269,7 @@ describe("PluginManager", () => {
             context.capability("borg.cost", ">=1.0.0 <2.0.0"),
           );
           expect(() => context.capability("borg.http", "^1")).toThrow(/network:dynamic/);
+          expect(() => context.capability("borg.sandbox", "^1")).toThrow(/host did not install/);
           context.capability("borg.cost", "^2");
         },
       }),

@@ -17,6 +17,8 @@
   "dependencies": {
     "@borg-agent/contracts": "workspace:*",
     "@borg-agent/kernel": "workspace:*",
+    "@borg/plugin-usage": "workspace:*",
+    "@borg/plugin-personas": "workspace:*",
     "@borg-agent/plugin-sdk": "workspace:*"
   },
   "scripts": {

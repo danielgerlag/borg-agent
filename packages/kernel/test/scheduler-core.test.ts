@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SchedulerCore } from "../src/scheduler-core";
+import { SchedulerCore } from "../../host-services/src/scheduler-core";
 
 describe("SchedulerCore", () => {
   afterEach(() => {

@@ -67,7 +67,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["packages/contracts/src/index.ts", "packages/kernel/src/tls-service.ts"],
+    files: ["packages/contracts/src/index.ts", "packages/host-services/src/tls-service.ts"],
     rules: {
       // Off for these files: 2 violations at baseline. Host and MCP id
       // validators reject control characters on purpose.
@@ -75,7 +75,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["packages/kernel/src/tls-service.ts"],
+    files: ["packages/host-services/src/tls-service.ts"],
     rules: {
       // Off for this file: 1 violation at baseline. The TLS stream adapter
       // aliases `this` inside ReadableStream/WritableStream callbacks.

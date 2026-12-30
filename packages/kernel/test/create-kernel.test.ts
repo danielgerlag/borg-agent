@@ -16,14 +16,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   A2AService,
   CommunicationService,
+  ProcessSupervisor,
+  desktopModules,
+} from "../../host-services/src";
+import { NetworkService } from "../../host-services/src/network-service";
+import { OAuthService } from "../../host-services/src/oauth-service";
+import { SchedulerCore } from "../../host-services/src/scheduler-core";
+import { TlsService } from "../../host-services/src/tls-service";
+import { WebSocketService } from "../../host-services/src/websocket-service";
+import {
   InteractionService,
   LoopManager,
-  NetworkService,
-  OAuthService,
-  ProcessSupervisor,
-  SchedulerCore,
-  TlsService,
-  WebSocketService,
   createKernel,
   type Kernel,
   type PluginSource,
@@ -264,6 +267,8 @@ describe("createKernel", () => {
     });
     await kernel.start();
 
+    expect(kernel.personas).toBeUndefined();
+    expect(kernel.costs).toBeUndefined();
     expect(kernel.plugins.getActivePluginIds()).toEqual([
       "test.config",
       "test.secrets",
@@ -376,6 +381,7 @@ describe("createKernel", () => {
   it("runs every teardown step when earlier steps fail and rejects stop() with an AggregateError", async () => {
     dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-kernel-"));
     kernel = createKernel({
+      modules: desktopModules,
       plugins: [memoryConfigSource(), memorySecretSource()],
       host: { dataDirectory },
       resolveSecretStore: async () => "test.secrets",

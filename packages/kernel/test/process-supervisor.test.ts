@@ -1,6 +1,6 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProcessSupervisor } from "../src";
+import { ProcessSupervisor } from "../../../plugins/sandbox/src/process-supervisor";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

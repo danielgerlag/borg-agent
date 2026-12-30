@@ -8,8 +8,8 @@ import type {
   PreparedToolCatalog,
   ToolProviderContribution,
 } from "@borg-agent/plugin-sdk";
-import { ProcessSupervisor } from "../../../packages/kernel/src/process-supervisor";
-import { NetworkService } from "../../../packages/kernel/src/network-service";
+import { ProcessSupervisor } from "../../sandbox/src/process-supervisor";
+import { NetworkService } from "../../../packages/host-services/src/network-service";
 
 type CommandHandler = (
   input: unknown,

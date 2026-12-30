@@ -6,7 +6,7 @@ import type {
   StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import { describe, expect, it, vi } from "vitest";
-import { CostLedger } from "../src/cost-ledger";
+import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
 import { executionIdSchema } from "../src/execution-security";
 import {
   DurableModelCallJournal,

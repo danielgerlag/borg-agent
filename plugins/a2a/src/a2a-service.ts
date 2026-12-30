@@ -8,10 +8,10 @@ import {
 } from "@borg-agent/contracts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import type { LoopManager } from "./loop-manager";
-import type { PersonaService } from "./persona-service";
-import type { SkillService } from "./skill-service";
-import type { WorkspaceService } from "./workspace-service";
+import type { LoopManager } from "@borg-agent/kernel";
+import type { PluginPersonas as PersonaService } from "@borg-agent/plugin-sdk";
+import type { SkillService } from "@borg-agent/kernel";
+import type { WorkspaceService } from "@borg-agent/kernel";
 
 export const A2A_OWNER_PLUGIN_ID = "borg.a2a";
 export const A2A_PROTOCOL_VERSION = "1.0";
@@ -81,10 +81,10 @@ export interface A2ATask {
 export type A2ACreateServer = typeof createServer;
 
 export interface A2AServiceOptions {
-  readonly loops: LoopManager;
+  readonly loops: Pick<LoopManager, "start" | "get" | "cancel">;
   readonly personas?: PersonaService | undefined;
-  readonly skills?: SkillService | undefined;
-  readonly workspaces?: WorkspaceService | undefined;
+  readonly skills?: Pick<SkillService, "resolve"> | undefined;
+  readonly workspaces?: Pick<WorkspaceService, "allocate"> | undefined;
   readonly createServer?: A2ACreateServer | undefined;
   readonly hostVersion?: string | undefined;
 }
@@ -192,10 +192,10 @@ function taskIdFromParams(params: unknown): string | undefined {
 }
 
 export class A2AService {
-  readonly #loops: LoopManager;
+  readonly #loops: Pick<LoopManager, "start" | "get" | "cancel">;
   readonly #personas: PersonaService | undefined;
-  readonly #skills: SkillService | undefined;
-  readonly #workspaces: WorkspaceService | undefined;
+  readonly #skills: Pick<SkillService, "resolve"> | undefined;
+  readonly #workspaces: Pick<WorkspaceService, "allocate"> | undefined;
   readonly #createServer: A2ACreateServer;
   readonly #hostVersion: string;
   #config: A2AConfig = a2aConfigSchema.parse({});

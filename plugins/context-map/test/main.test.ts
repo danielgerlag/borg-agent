@@ -12,9 +12,8 @@ import {
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_PERSONA_ID, PersonaService } from "../../personas/src/persona-service";
 import {
-  DEFAULT_PERSONA_ID,
-  PersonaService,
   PersistenceRegistry,
   PromptAssembler,
   StoreFacade,

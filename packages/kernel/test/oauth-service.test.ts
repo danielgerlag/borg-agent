@@ -14,7 +14,7 @@ import {
   type OAuthLoopbackRequest,
   type OAuthLoopbackResponse,
   type OAuthLoopbackServer,
-} from "../src/oauth-service";
+} from "../../host-services/src/oauth-service";
 
 const PLUGIN_ID = "borg.channel.m365";
 const AUTHORIZE = "https://login.example/oauth/authorize";

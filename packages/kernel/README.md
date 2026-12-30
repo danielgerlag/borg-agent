@@ -14,6 +14,7 @@ interface CreateKernelOptions {
   plugins: readonly PluginSource[];
   distribution?: Distribution; // when set, only these plugins activate
   host: KernelHost;
+  modules?: (context: HostServiceContext) => HostModules;
   /** Returns the id of the secretStore plugin to activate; called once the config store is active. */
   resolveSecretStore(config: ConfigFacade): Promise<string>;
 }
@@ -29,11 +30,15 @@ interface KernelHost {
 interface Kernel {
   version: string;
   bus; plugins; config; secrets; notifications; interactions;
-  loops; personas; models; costs; workspaces;
+  loops; personas?; models; costs?; workspaces;
   start(): Promise<void>; // config store, then secret store, then every other plugin
   stop(): Promise<void>;  // deactivate plugins and shut services down; safe to call twice
 }
 ```
+
+A headless kernel can run model and tool loops without optional services. The desktop app opts into the private workspace factory `desktopModules` from `@borg/host-services`. Embedders can supply their own subset. For example, `modules: () => ({ services: { sandbox: mySandbox } })` installs only a sandbox provider. Plugins still need the relevant permissions and use versioned capability lookup. A request for an uninstalled service fails with `CapabilityError` and code `unavailable`.
+
+The factory runs once per kernel. Use `connect` for a service needing the loop runner and `start` for configuration that depends on active plugins. Register independent cleanup callbacks in `beforeLoopShutdown` and `afterLoopShutdown`. They run in order even if a previous callback fails or bootstrap never completed.
 
 A kernel requires exactly one compatible `configStore` plugin and the `secretStore` plugin named by `resolveSecretStore`.
 
@@ -88,7 +93,7 @@ Plugins are named by manifest id, for example `borg.chat`. The kernel uses that 
 
 A plugin with `enabled: false` starts disabled when `system.plugins` has no stored document. After that document is written, the stored document is authoritative. The config store and the active secret store stay locked on.
 
-When `defaults.models` is present, it replaces the built-in model fallback `borg.mock-llm:mock:scripted`, which the gateway uses for requests that name no provider or model. Loops still pick models from the persona. When `policy.detachedResults` is present, a subject is detached when an entry names its plugin and includes its kind. Every other subject merges into the parent execution. Omitted fields keep the built-in values. Removing those built-ins is tracked by issue #39.
+The gateway uses `defaults.models` for requests with no explicit target. With no preferences it can select an available model. A subject is detached only when an entry in `policy.detachedResults` names its plugin and includes its kind. Other subjects merge into the parent execution.
 
 ```ts
 import { defineDistribution } from "@borg-agent/kernel";

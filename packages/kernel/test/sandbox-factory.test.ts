@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   SandboxFactory,
   type SandboxProcessRunner,
-} from "../src/sandbox-factory";
+} from "../../../plugins/sandbox/src/sandbox-factory";
 
 describe("SandboxFactory", () => {
   it("runs node source inside the root and blocks writes outside it", async () => {

@@ -12,7 +12,7 @@ import {
   type TlsConnectFactory,
   type TlsServiceOptions,
   type TlsTransport,
-} from "../src/tls-service";
+} from "../../host-services/src/tls-service";
 
 const PLUGIN_ID = "borg.channel.imap";
 

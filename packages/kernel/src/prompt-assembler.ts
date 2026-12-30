@@ -1,3 +1,4 @@
+import type { HostServices } from "./host-services";
 import type { WorkspaceFile, WorkspacePreview } from "@borg-agent/contracts";
 import type {
   Disposable,
@@ -5,7 +6,6 @@ import type {
   PromptSlotContribution,
 } from "@borg-agent/plugin-sdk";
 import type { MemoryFacade } from "./memory-facade";
-import type { PersonaService } from "./persona-service";
 import type { SkillService } from "./skill-service";
 
 export interface PromptAssemblyContext {
@@ -37,7 +37,7 @@ export class PromptAssembler {
   readonly #slots = new Map<string, PromptSlot>();
 
   constructor(
-    readonly personas: PersonaService,
+    readonly personas: HostServices["personas"],
     readonly memory?: MemoryFacade,
     readonly skills?: SkillService,
   ) {}
@@ -72,7 +72,7 @@ export class PromptAssembler {
   }
 
   async assemble(context: PromptAssemblyContext): Promise<AssembledPrompt> {
-    const persona = this.personas.get(context.personaId);
+    const persona = this.personas?.get(context.personaId);
     if (!persona || persona.archived) {
       throw new Error(`Persona ${context.personaId} is unavailable`);
     }

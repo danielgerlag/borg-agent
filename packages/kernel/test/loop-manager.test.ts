@@ -14,15 +14,14 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
+import { DEFAULT_PERSONA_ID, PersonaService } from "../../../plugins/personas/src/persona-service";
+import { SandboxFactory } from "../../../plugins/sandbox/src/sandbox-factory";
 import {
-  CostLedger,
-  DEFAULT_PERSONA_ID,
   ExecutionSecurityService,
   LoopManager,
   MemoryFacade,
-  PersonaService,
   PromptAssembler,
-  SandboxFactory,
   WorkspaceService,
   type ModelGateway,
 } from "../src";

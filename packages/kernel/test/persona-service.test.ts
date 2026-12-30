@@ -7,14 +7,8 @@ import {
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import { describe, expect, it, vi } from "vitest";
-import {
-  DEFAULT_PERSONA_ID,
-  LoopManager,
-  PersonaService,
-  PersistenceRegistry,
-  PromptAssembler,
-  StoreFacade,
-} from "../src";
+import { DEFAULT_PERSONA_ID, PersonaService } from "../../../plugins/personas/src/persona-service";
+import { LoopManager, PersistenceRegistry, PromptAssembler, StoreFacade } from "../src";
 import { createSecurityRuntime } from "./security-runtime";
 
 const TEST_PROVIDER_EGRESS = {

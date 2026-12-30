@@ -1,3 +1,4 @@
+import { desktopModules } from "@borg/host-services";
 /**
  * Starts the test kernel from the shared harness spine, then the hello world chat.
  */
@@ -30,6 +31,7 @@ export function helloWorldPluginIds(): readonly string[] {
 
 export async function startHelloWorld(dataDirectory: string): Promise<Kernel> {
   const kernel = createKernel({
+    modules: desktopModules,
     distribution,
     plugins: harnessSources(distribution, {
       [ownManifest.id]: {

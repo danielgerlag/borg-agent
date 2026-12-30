@@ -9,7 +9,7 @@ import {
   type SandboxRunInput,
   type ToolContribution,
 } from "@borg-agent/plugin-sdk";
-import { SandboxFactory } from "../../../packages/kernel/src";
+import { SandboxFactory } from "../../sandbox/src/sandbox-factory";
 import {
   default as corePlugin,
   resolvePhysicalWorkspacePath,

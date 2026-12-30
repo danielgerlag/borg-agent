@@ -1,3 +1,4 @@
+import type { HostServices } from "./host-services";
 import {
   executionIdSchema,
   executionSecuritySummarySchema,
@@ -30,7 +31,6 @@ import {
   type ProviderDispatchPermit,
 } from "@borg-agent/plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
-import { CostLedger } from "./cost-ledger";
 import { StoreFacade } from "./persistence";
 
 export {
@@ -368,7 +368,7 @@ export interface ModelGatewayDependencies {
   readonly executions: ModelGatewayExecutionPort;
   readonly scanners: ModelGatewayScannerPort;
   readonly authorizer: ModelGatewayAuthorizerPort;
-  readonly costs: CostLedger;
+  readonly costs: HostServices["costs"];
   readonly options?: ModelGatewayOptions;
 }
 
@@ -1335,7 +1335,7 @@ export class ModelGateway {
     readonly usage: ModelUsage;
     readonly runId?: string;
   }): void {
-    this.dependencies.costs.record({
+    this.dependencies.costs?.record({
       providerId: input.providerId,
       modelId: input.modelId,
       ...input.usage,

@@ -2,12 +2,11 @@ import {
   CommandInvocationError,
   type CommandEventBus,
   type ConfigFacade,
-  type CostLedger,
+  type HostServices,
   type InteractionService,
   type LoopManager,
   type ModelGateway,
   type NotificationService,
-  type PersonaService,
   type SkillService,
   type PluginManager,
   type SecretFacade,
@@ -471,10 +470,10 @@ export interface IpcBridgeOptions {
   readonly notifications: NotificationService;
   readonly interactions: InteractionService;
   readonly loops: LoopManager;
-  readonly personas: PersonaService;
+  readonly personas: NonNullable<HostServices["personas"]>;
   readonly skills: SkillService;
   readonly models: ModelGateway;
-  readonly costs: CostLedger;
+  readonly costs: NonNullable<HostServices["costs"]>;
   readonly workspaces: WorkspaceService;
   readonly kernelVersion: string;
   readonly startedAt: string;

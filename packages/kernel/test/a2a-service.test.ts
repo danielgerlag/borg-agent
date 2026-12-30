@@ -7,11 +7,10 @@ import {
 import {
   A2AService,
   A2A_OWNER_PLUGIN_ID,
-  LoopManager,
-  PersonaService,
-  WorkspaceService,
   type JsonRpcResponse,
-} from "../src";
+} from "../../../plugins/a2a/src/a2a-service";
+import { PersonaService } from "../../../plugins/personas/src/persona-service";
+import { LoopManager, WorkspaceService } from "../src";
 import { createSecurityRuntime } from "./security-runtime";
 import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";

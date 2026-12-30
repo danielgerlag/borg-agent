@@ -4,7 +4,7 @@ import {
   type Persona,
 } from "@borg-agent/contracts";
 import { z, type JsonValue } from "@borg-agent/plugin-sdk";
-import type { StoreFacade } from "./persistence";
+import type { StoreFacade } from "@borg-agent/kernel";
 
 const PERSONA_NAMESPACE = "system.personas";
 const PERSONA_STATE_KEY = "state";
@@ -77,7 +77,7 @@ export class PersonaService {
   #state: PersonaState | undefined;
   #writeQueue = Promise.resolve();
 
-  constructor(readonly store: StoreFacade, private readonly preferences: readonly string[] = []) {}
+  constructor(readonly store: Pick<StoreFacade, "get" | "set">, private readonly preferences: readonly string[] = []) {}
 
   async initialize(): Promise<void> {
     const stored = await this.store.get(PERSONA_NAMESPACE, PERSONA_STATE_KEY);

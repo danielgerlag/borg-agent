@@ -1,11 +1,9 @@
+import type { HostServiceContext, HostModules, HostServices } from "./host-services";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { pluginManifestSchema, type Disposable } from "@borg-agent/plugin-sdk";
-import { A2AService, A2A_OWNER_PLUGIN_ID } from "./a2a-service";
 import { ClassificationService } from "./classification-service";
 import { CommandEventBus } from "./command-event-bus";
-import { CommunicationService } from "./communication-service";
-import { CostLedger } from "./cost-ledger";
 import {
   distributionLabel,
   readDistribution,
@@ -13,18 +11,14 @@ import {
 } from "./distribution";
 import { satisfiesBorgEngine } from "./engine-range";
 import { ExecutionSecurityService } from "./execution-security";
-import { GraphContributionRegistry } from "./graph-contribution-registry";
 import { InteractionService } from "./interaction-service";
 import { LoopManager } from "./loop-manager";
 import { MemoryFacade } from "./memory-facade";
 import { DurableModelCallJournal, ModelGateway } from "./model-gateway";
-import { NetworkService } from "./network-service";
 import {
   NotificationService,
   type OsNotificationHandler,
 } from "./notification-service";
-import { OAuthService, type OAuthOpenExternal } from "./oauth-service";
-import { PersonaService } from "./persona-service";
 import {
   ConfigFacade,
   PersistenceRegistry,
@@ -37,16 +31,11 @@ import {
   pluginEnablementSchemaFor,
 } from "./plugin-enablement";
 import { PluginManager, type PluginSource } from "./plugin-manager";
-import { ProcessSupervisor } from "./process-supervisor";
 import { PromptAssembler } from "./prompt-assembler";
-import { SandboxFactory } from "./sandbox-factory";
 import { ScannerRegistry } from "./scanner-registry";
-import { SchedulerCore } from "./scheduler-core";
 import { SkillService } from "./skill-service";
-import { TlsService } from "./tls-service";
 import { ToolService } from "./tool-service";
 import { TrustAuthorizer } from "./trust-authorizer";
-import { WebSocketService } from "./websocket-service";
 import { WorkspaceService } from "./workspace-service";
 
 /** The kernel release; kept equal to packages/kernel/package.json by test/kernel-version.test.ts. */
@@ -60,7 +49,7 @@ export interface KernelHost {
   /** OS-level notification sink. Omit to keep notifications in-process only. */
   readonly showOsNotification?: OsNotificationHandler;
   /** Opens a URL in the system browser (OAuth). */
-  readonly openExternal?: OAuthOpenExternal;
+  readonly openExternal?: (url: string) => Promise<void>;
   /** Brings the host UI forward for plugins holding `window.show`. */
   readonly showWindow?: () => void;
   /** Receives non-fatal kernel errors. Defaults to console.error. */
@@ -72,6 +61,7 @@ export interface CreateKernelOptions {
   /** When set, only these plugins activate. Order follows `plugins`. */
   readonly distribution?: Distribution;
   readonly host: KernelHost;
+  readonly modules?: (context: HostServiceContext) => HostModules;
   /** Returns the plugin id of the secret store to activate. Runs after the config store is active. */
   readonly resolveSecretStore: (config: ConfigFacade) => Promise<string>;
 }
@@ -85,10 +75,10 @@ export interface Kernel {
   readonly notifications: NotificationService;
   readonly interactions: InteractionService;
   readonly loops: LoopManager;
-  readonly personas: PersonaService;
+  readonly personas: HostServices["personas"];
   readonly skills: SkillService;
   readonly models: ModelGateway;
-  readonly costs: CostLedger;
+  readonly costs: HostServices["costs"];
   readonly workspaces: WorkspaceService;
   /**
    * Activates the config store, secret store, then every other plugin. Throws on bootstrap failure; services stay usable.
@@ -254,7 +244,15 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     classification,
     store,
   });
-  const costs = new CostLedger();
+  const skills = new SkillService(store);
+  const workspaces = new WorkspaceService(
+    path.join(dataDirectory, "workspaces", "sessions"),
+  );
+  const modules = options.modules?.({
+    bus, store, config, secrets, classification, scanners, authorizer, skills,
+    workspaces, fallbackPreferences, hostVersion: KERNEL_VERSION, openExternal, logError,
+  });
+  const { costs, personas, sandbox } = modules?.services ?? {};
   const executions = new ExecutionSecurityService(store);
   const tools = new ToolService(interactions, {
     classification,
@@ -272,31 +270,8 @@ export function createKernel(options: CreateKernelOptions): Kernel {
       fallbackPreferences,
     },
   });
-  const personas = new PersonaService(store, fallbackPreferences);
-  const skills = new SkillService(store);
   const memory = new MemoryFacade();
   const prompts = new PromptAssembler(personas, memory, skills);
-  const workspaces = new WorkspaceService(
-    path.join(dataDirectory, "workspaces", "sessions"),
-  );
-  const graphContributions = new GraphContributionRegistry();
-  const scheduler = new SchedulerCore();
-  const processes = new ProcessSupervisor();
-  const sandbox = new SandboxFactory();
-  const network = new NetworkService();
-  const channels = new CommunicationService(
-    bus,
-    store,
-    classification,
-    scanners,
-    authorizer,
-  );
-  const webSockets = new WebSocketService();
-  const tls = new TlsService();
-  const oauth = new OAuthService({
-    secrets,
-    ...(openExternal ? { openExternal } : {}),
-  });
   let installedPlugins: PluginManager | undefined;
   const loops = new LoopManager(
     models,
@@ -305,20 +280,12 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     costs,
     (pluginId) =>
       pluginId === "kernel.loop" ||
-      pluginId === A2A_OWNER_PLUGIN_ID ||
       installedPlugins?.hasPermission(pluginId, "tools.invoke") === true,
     personas,
     prompts,
     workspaces,
     sandbox,
   );
-  const a2a = new A2AService({
-    loops,
-    personas,
-    skills,
-    workspaces,
-    hostVersion: KERNEL_VERSION,
-  });
   const plugins = new PluginManager(bus, KERNEL_API_VERSION, {
     config,
     store,
@@ -330,23 +297,13 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     executions,
     loops,
     interactions,
-    costs,
-    personas,
     skills,
     prompts,
     memory,
     workspaces,
-    graphContributions,
-    scheduler,
-    processes,
-    sandbox,
-    http: network,
     scanners,
-    channels,
-    webSockets,
-    tls,
-    oauth,
-    a2a,
+    ...modules?.services,
+    ...modules?.connect?.(loops),
     executionResultFlow: (pluginId, subject) => {
       if (detachedResults) {
         return detachedResults.some(
@@ -357,14 +314,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
           ? "detached"
           : "merge_to_parent";
       }
-      return (pluginId === "borg.chat" &&
-        (subject.kind === "chat-session" || subject.kind === "chat-turn")) ||
-        (pluginId === "borg.bots" &&
-          (subject.kind === "bot" || subject.kind === "bot-attempt")) ||
-        (pluginId === "borg.graphs" && subject.kind === "graph-instance") ||
-        (pluginId === A2A_OWNER_PLUGIN_ID && subject.kind === "a2a-task")
-        ? "detached"
-        : "merge_to_parent";
+      return "merge_to_parent";
     },
     ...(showWindow ? { showWindow } : {}),
     getPluginDataDirectory: (pluginId) => {
@@ -375,7 +325,6 @@ export function createKernel(options: CreateKernelOptions): Kernel {
   });
   installedPlugins = plugins;
 
-  let a2aConfigWatch: Disposable | undefined;
   let pluginEnablementRegistration: Disposable | undefined;
   let state: KernelState = "idle";
 
@@ -424,7 +373,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
       throw new Error("The selected config store did not install its provider");
     }
     await executions.initialize();
-    await personas.initialize();
+    await personas?.initialize();
     await skills.initialize();
     assertStarting();
 
@@ -467,19 +416,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     );
     await plugins.activateAll(ordinarySources);
     assertStarting();
-    if (plugins.isActive(A2A_OWNER_PLUGIN_ID)) {
-      const syncListener = async (value: unknown): Promise<void> => {
-        try {
-          await a2a.applyConfig(value);
-        } catch (failure) {
-          logError("[kernel] A2A listener failed", failure);
-        }
-      };
-      a2aConfigWatch = config.watch(A2A_OWNER_PLUGIN_ID, (next) => {
-        void syncListener(next);
-      });
-      await syncListener(await config.get(A2A_OWNER_PLUGIN_ID));
-    }
+    await modules?.start?.(plugins);
   }
 
   let teardown: Promise<void> | undefined;
@@ -511,21 +448,10 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     };
 
     await step(() => plugins.deactivateAll());
-    await step(async () => {
-      const watch = a2aConfigWatch;
-      a2aConfigWatch = undefined;
-      await watch?.dispose();
-    });
-    await step(() => a2a.close());
-    await step(() => scheduler.shutdown());
+    for (const close of modules?.beforeLoopShutdown ?? []) await step(close);
     await step(() => loops.shutdown());
     await step(() => interactions.cancelAll());
-    await step(() => processes.shutdown());
-    await step(() => channels.shutdown());
-    await step(() => tls.shutdown());
-    await step(() => oauth.shutdown());
-    await step(() => webSockets.shutdown());
-    await step(() => network.shutdown());
+    for (const close of modules?.afterLoopShutdown ?? []) await step(close);
     await step(async () => {
       const registration = pluginEnablementRegistration;
       pluginEnablementRegistration = undefined;

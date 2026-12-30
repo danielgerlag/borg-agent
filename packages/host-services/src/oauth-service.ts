@@ -12,7 +12,7 @@ import type {
   OAuthSessionSnapshot,
   PluginOAuthConnectRequest,
 } from "@borg-agent/plugin-sdk";
-import type { SecretFacade } from "./persistence";
+import type { SecretFacade } from "@borg-agent/kernel";
 
 export const OAUTH_VAULT_NAMESPACE = "system.oauth";
 export const OAUTH_ACCESS_TOKEN_SKEW_MS = 120_000;
@@ -117,7 +117,7 @@ export type OAuthListen = (options: {
 export type OAuthOpenExternal = (url: string) => Promise<void>;
 
 export interface OAuthServiceOptions {
-  readonly secrets: SecretFacade;
+  readonly secrets: Pick<SecretFacade, "get" | "set" | "delete">;
   readonly openExternal?: OAuthOpenExternal | undefined;
   readonly fetch?: typeof fetch | undefined;
   readonly listen?: OAuthListen | undefined;
@@ -531,7 +531,7 @@ function defaultListen(options: {
 }
 
 export class OAuthService {
-  readonly #secrets: SecretFacade;
+  readonly #secrets: Pick<SecretFacade, "get" | "set" | "delete">;
   readonly #openExternal: OAuthOpenExternal | undefined;
   readonly #fetch: typeof fetch;
   readonly #listen: OAuthListen;

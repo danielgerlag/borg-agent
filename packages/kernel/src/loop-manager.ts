@@ -1,3 +1,4 @@
+import type { HostServices } from "./host-services";
 import {
   loopEventSchema,
   loopRunSnapshotSchema,
@@ -9,16 +10,13 @@ import {
 } from "@borg-agent/contracts";
 import type { Disposable, JsonValue, ModelMessage } from "@borg-agent/plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { CostLedger } from "./cost-ledger";
 import {
   type ExecutionBinding,
   ExecutionSecurityService,
 } from "./execution-security";
 import { ModelGateway } from "./model-gateway";
-import type { PersonaService } from "./persona-service";
 import type { PromptAssembler } from "./prompt-assembler";
 import { ToolInvocationError, ToolService } from "./tool-service";
-import type { SandboxFactory } from "./sandbox-factory";
 import type { WorkspaceService } from "./workspace-service";
 
 interface LoopRun {
@@ -102,13 +100,13 @@ export class LoopManager {
     readonly models: ModelGateway,
     readonly executions: ExecutionSecurityService,
     readonly tools: ToolService,
-    readonly costs: CostLedger,
+    readonly costs: HostServices["costs"],
     readonly canInvokeTools: (pluginId: string) => boolean = (pluginId) =>
       pluginId === "kernel.loop",
-    readonly personas?: PersonaService,
+    readonly personas?: HostServices["personas"],
     readonly prompts?: PromptAssembler,
     readonly workspaces?: WorkspaceService,
-    readonly sandboxes?: SandboxFactory,
+    readonly sandboxes?: HostServices["sandbox"],
   ) {
     this.tools.interactions.subscribe((pending) => {
       const waitingRunIds = new Set(
@@ -887,6 +885,7 @@ export class LoopManager {
     providerId?: string,
     modelId?: string,
   ): void {
+    if (!this.costs) return;
     const totals = this.costs.totalForRun(run.snapshot.id);
     const records = this.costs.list(run.snapshot.id);
     if (records.length === 0) {

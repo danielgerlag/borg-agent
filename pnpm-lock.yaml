@@ -163,6 +163,9 @@ importers:
       '@borg/example-print-bench':
         specifier: workspace:*
         version: link:../../examples/print-bench
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../../packages/host-services
       '@borg/plugin-a2a':
         specifier: workspace:*
         version: link:../../plugins/a2a
@@ -356,6 +359,9 @@ importers:
       '@borg/harness':
         specifier: workspace:*
         version: link:../../packages/harness
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../../packages/host-services
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -380,6 +386,9 @@ importers:
       '@borg/harness':
         specifier: workspace:*
         version: link:../../packages/harness
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../../packages/host-services
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -454,6 +463,36 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/themes
 
+  packages/host-services:
+    dependencies:
+      '@borg-agent/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@borg/plugin-a2a':
+        specifier: workspace:*
+        version: link:../../plugins/a2a
+      '@borg/plugin-channels':
+        specifier: workspace:*
+        version: link:../../plugins/channels
+      '@borg/plugin-graphs':
+        specifier: workspace:*
+        version: link:../../plugins/graphs
+      '@borg/plugin-personas':
+        specifier: workspace:*
+        version: link:../../plugins/personas
+      '@borg/plugin-sandbox':
+        specifier: workspace:*
+        version: link:../../plugins/sandbox
+      '@borg/plugin-usage':
+        specifier: workspace:*
+        version: link:../../plugins/usage
+
   packages/kernel:
     dependencies:
       '@borg-agent/contracts':
@@ -483,6 +522,12 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
+      '@borg/plugin-personas':
+        specifier: workspace:*
+        version: link:../../plugins/personas
+      '@borg/plugin-usage':
+        specifier: workspace:*
+        version: link:../../plugins/usage
 
   packages/ui-kit:
     dependencies:
@@ -504,6 +549,9 @@ importers:
       '@borg-agent/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -699,6 +747,18 @@ importers:
       zod:
         specifier: 4.6.5
         version: 4.6.5
+
+  plugins/channels:
+    dependencies:
+      '@borg-agent/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
 
   plugins/chat:
     dependencies:
@@ -987,6 +1047,9 @@ importers:
       '@borg-agent/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -1020,6 +1083,12 @@ importers:
       solid-js:
         specifier: ^1.9.15
         version: 1.9.15
+
+  plugins/sandbox:
+    dependencies:
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
 
   plugins/search-brave:
     dependencies:

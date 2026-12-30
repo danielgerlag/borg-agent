@@ -1,3 +1,4 @@
+import { desktopModules } from "@borg/host-services";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
@@ -523,6 +524,7 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
 
     kernel = createKernel({
+      modules: desktopModules,
       plugins: bundledMainPlugins,
       distribution: hostDistribution(),
       host: {
@@ -592,6 +594,7 @@ if (!app.requestSingleInstanceLock()) {
       refreshRunCounts();
       rebuildTrayMenu();
     });
+    if (!kernel.personas || !kernel.costs) throw new Error("Desktop services unavailable");
     removeIpcBridge = registerIpcBridge({
       bus: kernel.bus,
       plugins: kernel.plugins,

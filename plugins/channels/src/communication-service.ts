@@ -26,16 +26,16 @@ import { createHash } from "node:crypto";
 import {
   maxClassification,
   type ClassificationSnapshot,
-} from "./classification-service";
+} from "@borg-agent/kernel";
 import {
   scanReportAction,
   type PromptScanReport,
   type PromptScanRequest,
-} from "./scanner-registry";
+} from "@borg-agent/kernel";
 import type {
   AuthorizationRequest,
   AuthorizationResult,
-} from "./trust-authorizer";
+} from "@borg-agent/kernel";
 
 const COMMUNICATION_NAMESPACE = "system.communication";
 const INBOUND_PREFIX = "inbound/";
