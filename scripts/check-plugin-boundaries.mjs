@@ -1,3 +1,4 @@
+import { importSpecifiers } from "./source-analysis.mjs";
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,14 +29,6 @@ async function sourceFiles(directory) {
     }
   }
   return files;
-}
-
-function importSpecifiers(source) {
-  return [...source.matchAll(
-    /\b(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*)["']([^"']+)["']/g,
-  )]
-    .map((match) => match[1])
-    .filter((specifier) => Boolean(specifier));
 }
 
 function dependencyName(specifier) {
@@ -186,7 +179,7 @@ if (/record\(record:\s*UsageRecord\)/.test(capabilitySource)) {
 for (const filename of await sourceFiles(contractsSourceDirectory)) {
   const source = await readFile(filename, "utf8");
   const relative = path.relative(projectRoot, filename);
-  for (const specifier of importSpecifiers(source)) {
+  for (const specifier of importSpecifiers(source, filename)) {
     if (specifier === "zod") {
       continue;
     }
@@ -212,7 +205,7 @@ for (const packageName of ["kernel", "plugin-sdk"]) {
   for (const filename of await sourceFiles(sourceDirectory)) {
     const source = await readFile(filename, "utf8");
     const relative = path.relative(projectRoot, filename);
-    for (const specifier of importSpecifiers(source)) {
+    for (const specifier of importSpecifiers(source, filename)) {
       if (specifier.startsWith(".")) {
         if (!isInside(sourceDirectory, path.resolve(path.dirname(filename), specifier))) {
           failures.push(
@@ -256,7 +249,7 @@ for (const packageName of ["kernel", "plugin-sdk", "contracts"]) {
     }
   }
   for (const filename of await sourceFiles(path.join(packageDirectory, "src"))) {
-    for (const specifier of importSpecifiers(await readFile(filename, "utf8"))) {
+    for (const specifier of importSpecifiers(await readFile(filename, "utf8"), filename)) {
       if (isHostDependency(dependencyName(specifier))) {
         failures.push(
           `${path.relative(projectRoot, filename)} imports ${specifier}; packages/${packageName} must not import a distribution or host services`,
@@ -273,7 +266,7 @@ for (const distributionDirectory of distributionDirectories) {
   const label = path.relative(projectRoot, sourceDirectory).split(path.sep).join("/");
   for (const filename of await sourceFiles(sourceDirectory)) {
     const relative = path.relative(projectRoot, filename);
-    for (const specifier of importSpecifiers(await readFile(filename, "utf8"))) {
+    for (const specifier of importSpecifiers(await readFile(filename, "utf8"), filename)) {
       if (specifier.startsWith(".")) {
         if (!isInside(sourceDirectory, path.resolve(path.dirname(filename), specifier))) {
           failures.push(`${relative} imports ${specifier}, which leaves ${label}`);
@@ -331,7 +324,7 @@ while (rootQueue.length > 0) {
     );
     continue;
   }
-  for (const specifier of importSpecifiers(await readFile(filename, "utf8"))) {
+  for (const specifier of importSpecifiers(await readFile(filename, "utf8"), filename)) {
     if (specifier.startsWith(".")) {
       const resolved = path.resolve(path.dirname(filename), specifier);
       rootQueue.push(resolved.endsWith(".ts") ? resolved : `${resolved}.ts`);
@@ -399,7 +392,7 @@ for (const entry of await readdir(pluginsDirectory, { withFileTypes: true })) {
     const source = await readFile(filename, "utf8");
     const relative = path.relative(projectRoot, filename);
     const relativeToPlugin = path.relative(pluginDirectory, filename);
-    for (const specifier of importSpecifiers(source)) {
+    for (const specifier of importSpecifiers(source, filename)) {
       if (
         entry.name === "graphs" &&
         (specifier === "langgraph" || specifier.startsWith("@langchain/langgraph"))
@@ -425,18 +418,15 @@ for (const entry of await readdir(pluginsDirectory, { withFileTypes: true })) {
       }
       if (specifier.startsWith(".")) {
         const resolved = path.resolve(path.dirname(filename), specifier);
-        if (
-          resolved.startsWith(`${pluginsDirectory}${path.sep}`) &&
-          !resolved.startsWith(`${pluginDirectory}${path.sep}`)
-        ) {
+        if (!isInside(pluginDirectory, resolved)) {
           failures.push(
-            `${relative} crosses into another plugin via ${specifier}`,
+            `${relative} leaves the plugin directory via ${specifier}`,
           );
         }
       }
     }
     if (relativeToPlugin === path.join("src", "contract.ts")) {
-      for (const specifier of importSpecifiers(source)) {
+      for (const specifier of importSpecifiers(source, filename)) {
         if (!isAllowedContractFileImport(specifier)) {
           failures.push(
             `${relative} imports ${specifier}; src/contract.ts may import only zod, @borg-agent/contracts, @borg-agent/contracts/<subpath>, or @borg/plugin-<name>/contract`,

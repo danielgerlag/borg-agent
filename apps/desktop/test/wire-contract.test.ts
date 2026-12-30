@@ -1,3 +1,4 @@
+import { importSpecifiers, validationExpressions } from "../../../scripts/source-analysis.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -36,7 +37,10 @@ function runtimeTarget(
   if (!resolved) {
     throw new Error("Export target has no default condition");
   }
-  return resolved;
+  if (!resolved.startsWith("./dist/") || !resolved.endsWith(".js")) {
+    throw new Error(`No source mapping for contract target ${resolved}`);
+  }
+  return resolved.replace("./dist/", "./src/").replace(/\.js$/, ".ts");
 }
 
 function contractModules(): readonly { readonly specifier: string; readonly file: string }[] {
@@ -134,6 +138,33 @@ async function collectWireSurface(): Promise<readonly string[]> {
   }
   return [...entries.values()].map(({ line }) => line).sort();
 }
+
+describe("contract source checks", () => {
+  it("ignores import text in comments and strings and detects template imports", () => {
+    expect(importSpecifiers([
+      '// import "fake"',
+      `const note = "require('fake')";`,
+      'export * from "./local";',
+      'import(`@borg/plugin-${name}/main`);',
+      'require(`../other`);',
+    ].join("\n"), "sample.ts")).toEqual(["./local", "@borg/plugin-*/main", "../other"]);
+  });
+
+  it("detects changes to executable checks omitted by JSON Schema", () => {
+    const first = "z.number().refine(n => n > 1)";
+    expect(validationExpressions(first)).not.toBe(validationExpressions(first.replace("1", "2")));
+    expect(validationExpressions(first)).toBe(validationExpressions("  " + first));
+  });
+
+  it("tracks inline refinements and transforms in contract sources", async () => {
+    const checks = contractModules().flatMap(({ specifier, file }) => {
+      const expressions = validationExpressions(readFileSync(file, "utf8"));
+      if (expressions === "[]") return [];
+      return [specifier + " " + createHash("sha256").update(expressions).digest("hex").slice(0, 16)];
+    });
+    await expect(checks.join("\n") + "\n").toMatchFileSnapshot("./wire-validation.snapshot.txt");
+  });
+});
 
 describe("bus wire surface", () => {
   it("keeps every command and event id, timeout, and schema unchanged", async () => {
