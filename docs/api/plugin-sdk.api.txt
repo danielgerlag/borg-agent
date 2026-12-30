@@ -535,7 +535,7 @@ import type { BusEnvelope, CommandDefinition, CommandInput, CommandOutput, Dynam
 import type { PluginCapabilities } from "./capabilities";
 import { z } from "zod";
 export { z } from "zod";
-export type { ChannelAttachmentHandle, ChannelCapacity, DataClassification, DynamicToolDefinition, ExecutionCloseInput, ExecutionId, ExecutionObservationInput, ExecutionSecuritySummary, ExecutionSubject, ModelCompletionRequest, ModelCompletionResult, ModelGatewayRequest, ModelMessage, ModelOperationKey, ModelToolCall, ModelUsage, ParentExecutionGrant, ProviderEgress, PromptScanAction, PromptScanFinding, PromptScanStage, ReleasedModelCompletion, ToolApproval, ToolSecurityMetadata, WorkspaceImportResult, WorkspacePreview, } from "@borg-agent/contracts";
+export type { ChannelAttachmentHandle, ChannelCapacity, DataClassification, DynamicToolDefinition, ExecutionCloseInput, ExecutionId, ExecutionObservationInput, ExecutionSecuritySummary, ExecutionSubject, ModelCompletionRequest, ModelCompletionResult, ModelGatewayRequest, ModelMessage, ModelContentPart, ModelGenerationSettings, ModelReasoningBlock, ModelOperationKey, ModelToolCall, ModelUsage, ParentExecutionGrant, ProviderEgress, PromptScanAction, PromptScanFinding, PromptScanStage, ReleasedModelCompletion, ToolApproval, ToolSecurityMetadata, WorkspaceImportResult, WorkspacePreview, } from "@borg-agent/contracts";
 export interface Disposable {
     dispose(): void | Promise<void>;
 }
@@ -651,6 +651,11 @@ export interface PluginTools {
 }
 export interface ProviderDispatchPermit {
     commit(): Promise<void>;
+}
+/** A pre-dispatch rejection with a fixed, non-sensitive reason. */
+export declare class UnsupportedModelInputError extends Error {
+    readonly feature: "image" | "file" | "reasoning" | "generation" | "providerOptions";
+    constructor(feature: "image" | "file" | "reasoning" | "generation" | "providerOptions");
 }
 export declare class IndeterminateModelCallError extends Error {
     readonly executionId: ExecutionId;

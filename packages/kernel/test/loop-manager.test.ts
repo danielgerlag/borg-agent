@@ -142,6 +142,10 @@ function createRuntime() {
     async complete(request, permit) {
       await permit.commit();
       const toolResult = request.messages.find(({ role }) => role === "tool");
+      if (toolResult) {
+        expect(request.messages.find(({ role }) => role === "assistant")?.reasoning)
+          .toEqual([{ text: "reasoning", signature: "sig" }]);
+      }
       return toolResult
         ? {
             content: `done: ${toolResult.content}`,
@@ -153,6 +157,7 @@ function createRuntime() {
             },
           }
         : {
+            reasoning: [{ text: "reasoning", signature: "sig" }],
             toolCalls: [
               {
                 id: "call-1",

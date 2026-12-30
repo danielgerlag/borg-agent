@@ -1,3 +1,4 @@
+import { checkChatContract } from "../../../packages/model-adapters/test/chat-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderDispatchPermit } from "@borg-agent/plugin-sdk";
 import {
@@ -130,6 +131,12 @@ function toolStreamFrames(): string[] {
     "data: [DONE]",
   ];
 }
+
+checkChatContract(
+  "borg.openai",
+  (request) => buildOpenAIRequest(request, new OpenAIToolMap()),
+  "max_completion_tokens",
+);
 
 describe("OpenAI request conversion", () => {
   it("keeps native Chat Completions roles and never sends max_tokens", () => {

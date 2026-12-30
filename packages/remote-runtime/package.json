@@ -15,6 +15,7 @@
     "dist"
   ],
   "dependencies": {
+    "@borg/model-adapters": "workspace:*",
     "@borg-agent/contracts": "workspace:*",
     "@borg-agent/kernel": "workspace:*",
     "@borg/plugin-loop-strategies": "workspace:*",

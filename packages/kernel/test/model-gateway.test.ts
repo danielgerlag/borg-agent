@@ -1,3 +1,4 @@
+import { UnsupportedModelInputError } from "@borg-agent/plugin-sdk";
 import type { DataClassification } from "@borg-agent/contracts";
 import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import type { JsonValue, StoreEntry, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
@@ -572,6 +573,112 @@ describe("ModelGateway provider boundary", () => {
     await expect(
       restarted.journal.load(EXECUTION_ID, SECOND_OPERATION_KEY),
     ).resolves.toBeUndefined();
+  });
+
+  it("applies the execution classification to inline media before dispatch", async () => {
+    const harness = createHarness({
+      security: { classification: "restricted", classificationRevision: 4 },
+      authorize: async (request) => authorization(request.payloadClassification !== "restricted"),
+    });
+    const complete = vi.fn(successfulProvider());
+    registerProvider(harness.gateway, complete);
+    await expect(harness.gateway.complete(PRINCIPAL, {
+      ...modelRequest(),
+      messages: [{ role: "user", content: [{ type: "image", mediaType: "image/png", data: "YQ==" }] }],
+    }, new AbortController().signal)).rejects.toThrow(ModelInputDeniedError);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("binds v2 input to the operation and replays only approved results", async () => {
+    const harness = createHarness();
+    const options = { nested: { flags: [1, true, null] }, prompt: "option text" };
+    const request = {
+      ...modelRequest(), version: 2,
+      messages: [
+        { role: "user", content: [
+          { type: "image", mediaType: "image/png", data: "YQ==" },
+          { type: "text", text: "cap" },
+          { type: "text", text: "tion" },
+          { type: "file", filename: "report.txt", mediaType: "text/plain", text: "report text" },
+        ] },
+        { role: "assistant", content: "answer", reasoning: [{ text: "prior thinking", signature: "input-signature" }] },
+      ],
+      generation: { temperature: 0, maxTokens: 50 },
+      providerOptions: { [PROVIDER_ID]: options, "other.id": { private: "unrelated" } },
+    } as const;
+    const reasoning = [{ text: "signed thinking", signature: "output-signature" }];
+    const complete = vi.fn(async (_request: ProviderCompletionRequest, permit: ProviderDispatchPermit) => {
+      await permit.commit();
+      return { ...providerResult("answer"), reasoning };
+    });
+    registerProvider(harness.gateway, complete);
+    const signal = new AbortController().signal;
+    const onApprovedToken = vi.fn();
+    await expect(harness.gateway.complete(PRINCIPAL, request, signal, { onApprovedToken }))
+      .resolves.toMatchObject({ content: "answer", reasoning, replayed: false });
+    expect(complete.mock.calls[0]?.[0]).toEqual({
+      version: 2, modelId: MODEL_ID, messages: request.messages, tools: [],
+      generation: request.generation, providerOptions: { [PROVIDER_ID]: options },
+    });
+    const input = harness.scan.mock.calls[0]?.[0].text;
+    for (const text of ["caption", "report.txt", "report text", "prior thinking", "input-signature", "option text"]) {
+      expect(input).toContain(text);
+    }
+    expect(input).not.toContain("unrelated");
+    expect(input).not.toContain("YQ==");
+    expect(harness.scan.mock.calls[1]?.[0].text).toContain("signed thinking");
+    expect(harness.scan.mock.calls[1]?.[0].text).toContain("output-signature");
+    expect(harness.authorize.mock.calls.map(([call]) => call.payloadClassification)).toEqual(["internal", "internal"]);
+    await expect(harness.gateway.complete(PRINCIPAL, request, signal, { onApprovedToken }))
+      .resolves.toMatchObject({ content: "answer", reasoning, replayed: true });
+    expect(onApprovedToken.mock.calls).toEqual([["answer"], ["answer"]]);
+    for (const changed of [
+      { generation: { temperature: 1 } },
+      { providerOptions: { [PROVIDER_ID]: { prompt: "changed" } } },
+      { messages: [{ role: "user", content: [{ type: "image", mediaType: "image/png", data: "Yg==" }] }] },
+    ] as const) {
+      await expect(harness.gateway.complete(PRINCIPAL, { ...request, ...changed }, signal))
+        .rejects.toThrow(ModelOperationConflictError);
+    }
+    expect(complete).toHaveBeenCalledOnce();
+  });
+
+  it("blocks marked file text before dispatch and marked reasoning before delivery", async () => {
+    const harness = createHarness({
+      scan: async ({ stage, text }) => scanReport(stage, text.includes("prohibited") ? "block" : "allow"),
+      authorize: async ({ scanReport }) => authorization(!scanReport.findings.length),
+    });
+    const provider = vi.fn(async (_request: ProviderCompletionRequest, permit: ProviderDispatchPermit) => {
+      await permit.commit();
+      return { ...providerResult(), reasoning: [{ text: "prohibited reasoning" }] };
+    });
+    registerProvider(harness.gateway, provider);
+    const signal = new AbortController().signal;
+    const onApprovedToken = vi.fn();
+    await expect(harness.gateway.complete(PRINCIPAL, {
+      ...modelRequest(),
+      messages: [{ role: "user", content: [
+        { type: "file", filename: "a.txt", mediaType: "text/plain", text: "prohibited file" },
+      ] }],
+    }, signal)).rejects.toThrow(ModelInputDeniedError);
+    expect(provider).not.toHaveBeenCalled();
+    await expect(harness.gateway.complete(
+      PRINCIPAL, modelRequest({ operationKey: SECOND_OPERATION_KEY }), signal, { onApprovedToken },
+    )).rejects.toThrow(ModelOutputDeniedError);
+    expect(provider).toHaveBeenCalledOnce();
+    expect(onApprovedToken).not.toHaveBeenCalled();
+    expect(durableSnapshot(harness.backend)).not.toContain("prohibited");
+  });
+
+  it("reports unsupported features without revealing provider diagnostics", async () => {
+    const harness = createHarness();
+    registerProvider(harness.gateway, async () => {
+      const error = new UnsupportedModelInputError("image");
+      error.message = "private provider diagnostic";
+      throw error;
+    });
+    await expect(harness.gateway.complete(PRINCIPAL, modelRequest(), new AbortController().signal))
+      .rejects.toThrow("Unsupported model input: image");
   });
 
   it("scans the canonical full provider input", async () => {

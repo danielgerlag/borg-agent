@@ -619,6 +619,12 @@ importers:
         specifier: workspace:*
         version: link:../plugin-sdk
 
+  packages/model-adapters:
+    dependencies:
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+
   packages/plugin-sdk:
     dependencies:
       '@borg-agent/contracts':
@@ -639,6 +645,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../model-adapters
       '@borg/plugin-loop-strategies':
         specifier: workspace:*
         version: link:../../plugins/loop-strategies
@@ -696,6 +705,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -717,6 +729,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -948,6 +963,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -1095,6 +1113,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -1113,6 +1134,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -1134,6 +1158,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -1155,6 +1182,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit

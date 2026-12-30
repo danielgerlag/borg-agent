@@ -689,6 +689,38 @@ export declare const modelToolCallSchema: z.ZodReadonly<z.ZodObject<{
     input: z.ZodType<ContractJsonValue, unknown, z.core.$ZodTypeInternals<ContractJsonValue, unknown>>;
 }, z.core.$strict>>;
 export type ModelToolCall = z.infer<typeof modelToolCallSchema>;
+/** v2 adds content parts and generation controls. Unversioned text requests remain valid. */
+export declare const MODEL_CONTRACT_VERSION: 2;
+export declare const modelContentPartSchema: z.ZodReadonly<z.ZodDiscriminatedUnion<[z.ZodObject<{
+    type: z.ZodLiteral<"text">;
+    text: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    type: z.ZodLiteral<"image">;
+    mediaType: z.ZodEnum<{
+        "image/gif": "image/gif";
+        "image/jpeg": "image/jpeg";
+        "image/png": "image/png";
+        "image/webp": "image/webp";
+    }>;
+    data: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    type: z.ZodLiteral<"file">;
+    filename: z.ZodString;
+    mediaType: z.ZodLiteral<"text/plain">;
+    text: z.ZodString;
+}, z.core.$strict>], "type">>;
+export type ModelContentPart = z.infer<typeof modelContentPartSchema>;
+export declare const modelReasoningBlockSchema: z.ZodReadonly<z.ZodObject<{
+    text: z.ZodString;
+    signature: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>>;
+export type ModelReasoningBlock = z.infer<typeof modelReasoningBlockSchema>;
+export declare const modelGenerationSettingsSchema: z.ZodReadonly<z.ZodObject<{
+    temperature: z.ZodOptional<z.ZodNumber>;
+    topP: z.ZodOptional<z.ZodNumber>;
+    maxTokens: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>>;
+export type ModelGenerationSettings = z.infer<typeof modelGenerationSettingsSchema>;
 export declare const modelMessageSchema: z.ZodReadonly<z.ZodObject<{
     role: z.ZodEnum<{
         assistant: "assistant";
@@ -696,7 +728,28 @@ export declare const modelMessageSchema: z.ZodReadonly<z.ZodObject<{
         tool: "tool";
         user: "user";
     }>;
-    content: z.ZodString;
+    content: z.ZodUnion<readonly [z.ZodString, z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodDiscriminatedUnion<[z.ZodObject<{
+        type: z.ZodLiteral<"text">;
+        text: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        type: z.ZodLiteral<"image">;
+        mediaType: z.ZodEnum<{
+            "image/gif": "image/gif";
+            "image/jpeg": "image/jpeg";
+            "image/png": "image/png";
+            "image/webp": "image/webp";
+        }>;
+        data: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        type: z.ZodLiteral<"file">;
+        filename: z.ZodString;
+        mediaType: z.ZodLiteral<"text/plain">;
+        text: z.ZodString;
+    }, z.core.$strict>], "type">>>>]>;
+    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+        text: z.ZodString;
+        signature: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>>>>;
     toolCallId: z.ZodOptional<z.ZodString>;
     toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
         id: z.ZodString;
@@ -722,6 +775,10 @@ export declare const modelUsageSchema: z.ZodReadonly<z.ZodObject<{
 export type ModelUsage = z.infer<typeof modelUsageSchema>;
 export declare const modelCompletionResultSchema: z.ZodReadonly<z.ZodObject<{
     content: z.ZodOptional<z.ZodString>;
+    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+        text: z.ZodString;
+        signature: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>>>>;
     toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
         id: z.ZodString;
         name: z.ZodString;
@@ -738,6 +795,13 @@ export declare const modelCompletionResultSchema: z.ZodReadonly<z.ZodObject<{
 }, z.core.$strict>>;
 export type ModelCompletionResult = z.infer<typeof modelCompletionResultSchema>;
 export declare const modelCompletionRequestSchema: z.ZodReadonly<z.ZodObject<{
+    version: z.ZodOptional<z.ZodLiteral<2>>;
+    generation: z.ZodOptional<z.ZodReadonly<z.ZodObject<{
+        temperature: z.ZodOptional<z.ZodNumber>;
+        topP: z.ZodOptional<z.ZodNumber>;
+        maxTokens: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>>>;
+    providerOptions: z.ZodOptional<z.ZodReadonly<z.ZodRecord<z.ZodString, z.ZodReadonly<z.ZodRecord<z.ZodString, z.ZodType<ContractJsonValue, unknown, z.core.$ZodTypeInternals<ContractJsonValue, unknown>>>>>>>;
     modelId: z.ZodString;
     messages: z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
         role: z.ZodEnum<{
@@ -746,7 +810,28 @@ export declare const modelCompletionRequestSchema: z.ZodReadonly<z.ZodObject<{
             tool: "tool";
             user: "user";
         }>;
-        content: z.ZodString;
+        content: z.ZodUnion<readonly [z.ZodString, z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            type: z.ZodLiteral<"text">;
+            text: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            type: z.ZodLiteral<"image">;
+            mediaType: z.ZodEnum<{
+                "image/gif": "image/gif";
+                "image/jpeg": "image/jpeg";
+                "image/png": "image/png";
+                "image/webp": "image/webp";
+            }>;
+            data: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            type: z.ZodLiteral<"file">;
+            filename: z.ZodString;
+            mediaType: z.ZodLiteral<"text/plain">;
+            text: z.ZodString;
+        }, z.core.$strict>], "type">>>>]>;
+        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+            text: z.ZodString;
+            signature: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>>>>;
         toolCallId: z.ZodOptional<z.ZodString>;
         toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
             id: z.ZodString;
@@ -762,6 +847,13 @@ export declare const modelCompletionRequestSchema: z.ZodReadonly<z.ZodObject<{
 }, z.core.$strict>>;
 export type ModelCompletionRequest = z.infer<typeof modelCompletionRequestSchema>;
 export declare const modelGatewayRequestSchema: z.ZodReadonly<z.ZodObject<{
+    version: z.ZodOptional<z.ZodLiteral<2>>;
+    generation: z.ZodOptional<z.ZodReadonly<z.ZodObject<{
+        temperature: z.ZodOptional<z.ZodNumber>;
+        topP: z.ZodOptional<z.ZodNumber>;
+        maxTokens: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>>>;
+    providerOptions: z.ZodOptional<z.ZodReadonly<z.ZodRecord<z.ZodString, z.ZodReadonly<z.ZodRecord<z.ZodString, z.ZodType<ContractJsonValue, unknown, z.core.$ZodTypeInternals<ContractJsonValue, unknown>>>>>>>;
     executionId: z.core.$ZodBranded<z.ZodString, "ExecutionId", "out">;
     operationKey: z.core.$ZodBranded<z.ZodString, "ModelOperationKey", "out">;
     personaId: z.ZodOptional<z.ZodString>;
@@ -774,7 +866,28 @@ export declare const modelGatewayRequestSchema: z.ZodReadonly<z.ZodObject<{
             tool: "tool";
             user: "user";
         }>;
-        content: z.ZodString;
+        content: z.ZodUnion<readonly [z.ZodString, z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            type: z.ZodLiteral<"text">;
+            text: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            type: z.ZodLiteral<"image">;
+            mediaType: z.ZodEnum<{
+                "image/gif": "image/gif";
+                "image/jpeg": "image/jpeg";
+                "image/png": "image/png";
+                "image/webp": "image/webp";
+            }>;
+            data: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            type: z.ZodLiteral<"file">;
+            filename: z.ZodString;
+            mediaType: z.ZodLiteral<"text/plain">;
+            text: z.ZodString;
+        }, z.core.$strict>], "type">>>>]>;
+        reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+            text: z.ZodString;
+            signature: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>>>>;
         toolCallId: z.ZodOptional<z.ZodString>;
         toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
             id: z.ZodString;
@@ -793,6 +906,10 @@ export declare const releasedModelCompletionSchema: z.ZodReadonly<z.ZodObject<{
     providerId: z.ZodString;
     modelId: z.ZodString;
     content: z.ZodOptional<z.ZodString>;
+    reasoning: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
+        text: z.ZodString;
+        signature: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>>>>;
     toolCalls: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodReadonly<z.ZodObject<{
         id: z.ZodString;
         name: z.ZodString;

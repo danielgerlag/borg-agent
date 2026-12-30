@@ -139,7 +139,25 @@ For a later chat turn or bot attempt, use `bind({ mode: "continuation", previous
 | `registerProvider` | `models.register` | `llmProvider` |
 | `complete` | `models.complete` |  |
 
-`complete` is auxiliary generation through `ModelGateway`. It is not chat.
+`complete` runs auxiliary generation through `ModelGateway`. Existing messages with string content still work. Version 2 (`MODEL_CONTRACT_VERSION` from `@borg-agent/contracts`) adds inline parts and options.
+
+```ts
+const response = await ctx.models.complete({
+  executionId, operationKey, providerId: "borg.anthropic", version: 2,
+  messages: [{ role: "user", content: [
+    { type: "text", text: "Summarize these notes." },
+    { type: "file", filename: "notes.txt", mediaType: "text/plain", text: notes },
+  ] }],
+  generation: { maxTokens: 4096 },
+  providerOptions: { "borg.anthropic": { thinking: { type: "enabled", budget_tokens: 1024 } } },
+});
+```
+
+`version` is optional. `generation` accepts `maxTokens`, `temperature` and `topP`. The gateway forwards only the selected provider’s key in `providerOptions` and preserves its JSON values. Never put credentials there. Chat Completions adapters accept an integer `seed` and Anthropic accepts the thinking budget shown above. The mock provider supports text parts and rejects generation controls. Providers must reject unsupported options and parts before committing their dispatch permit.
+
+User messages can include `{ type: "image", mediaType: "image/png", data: base64 }` (PNG, JPEG, WebP or GIF). Anthropic also accepts inline plain-text files. All media inherits the execution classification. The scanner checks text parts, file names and text, reasoning and provider options. It does not decode images or perform OCR. The inline protocol accepts no local paths or URLs.
+
+Assistant messages and completion results can carry `reasoning`, an array of `{ text, signature? }` blocks. Forward approved blocks unchanged with the assistant message when continuing a conversation. Anthropic preserves signed thinking blocks. Reasoning is scanned and subject to the same output release and replay rules as content, and stays out of visible token events.
 
 ### `ctx.loops`
 

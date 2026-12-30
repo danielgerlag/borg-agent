@@ -646,6 +646,7 @@ export class LoopManager {
           messages.push({
             role: "assistant",
             content: completion.content ?? "",
+            reasoning: completion.reasoning,
             toolCalls: completion.toolCalls,
           });
           for (const toolCall of completion.toolCalls) {
@@ -723,7 +724,7 @@ export class LoopManager {
         } else {
           if (typeof decision?.observation !== "string") throw new Error("Invalid loop decision");
           messages.push(
-            { role: "assistant", content: completion.content ?? "" },
+            { role: "assistant", content: completion.content ?? "", reasoning: completion.reasoning },
             { role: "user", content: decision.observation },
           );
         }

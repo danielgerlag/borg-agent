@@ -1,3 +1,4 @@
+import { checkChatContract } from "../../../packages/model-adapters/test/chat-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderDispatchPermit } from "@borg-agent/plugin-sdk";
 import { DEFAULT_OLLAMA_BASE_URL } from "../src/config";
@@ -47,6 +48,12 @@ function textStreamFrames(text = "Hello from Ollama"): string[] {
     "data: [DONE]",
   ];
 }
+
+checkChatContract(
+  "borg.ollama",
+  (request) => buildOllamaRequest(request, new OllamaToolMap()),
+  "max_tokens",
+);
 
 describe("Ollama request conversion", () => {
   it("omits token caps and keeps Chat Completions roles", () => {

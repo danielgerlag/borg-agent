@@ -1,10 +1,10 @@
+import { chatCompletionsRequest } from "@borg/model-adapters";
 import {
   z,
   type JsonValue,
   type LlmProviderContribution,
   type ModelCompletionRequest,
   type ModelCompletionResult,
-  type ModelMessage,
   type ModelToolCall,
   type ProviderDispatchPermit,
   type ProviderEgress,
@@ -232,63 +232,13 @@ export function buildOpenAIRequest(
   request: ModelCompletionRequest,
   tools: OpenAIToolMap,
 ): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    model: request.modelId,
-    max_completion_tokens: OPENAI_MAX_COMPLETION_TOKENS,
+  return chatCompletionsRequest(request, {
+    providerId: OPENAI_PROVIDER_ID,
+    alias: (id) => tools.alias(id),
     stream: true,
-    stream_options: { include_usage: true },
-    messages: request.messages.map((message) => convertMessage(message, tools)),
-  };
-
-  if (request.tools.length > 0) {
-    body.tools = request.tools.map((tool) => ({
-      type: "function",
-      function: {
-        name: tools.alias(tool.id),
-        description: tool.description,
-        parameters: tool.inputSchema,
-      },
-    }));
-  }
-
-  return body;
-}
-
-function convertMessage(
-  message: ModelMessage,
-  tools: OpenAIToolMap,
-): Record<string, unknown> {
-  if (message.role === "assistant") {
-    const toolCalls = message.toolCalls ?? [];
-    const converted: Record<string, unknown> = {
-      role: "assistant",
-      content: message.content.trim().length > 0 ? message.content : null,
-    };
-    if (toolCalls.length > 0) {
-      converted.tool_calls = toolCalls.map((toolCall) => ({
-        id: toolCall.id,
-        type: "function",
-        function: {
-          name: tools.alias(toolCall.name),
-          arguments: JSON.stringify(toolCall.input ?? {}),
-        },
-      }));
-    }
-    return converted;
-  }
-
-  if (message.role === "tool") {
-    return {
-      role: "tool",
-      tool_call_id: message.toolCallId ?? "",
-      content: message.content,
-    };
-  }
-
-  return {
-    role: message.role,
-    content: message.content,
-  };
+    tokenField: "max_completion_tokens",
+    defaultMaxTokens: OPENAI_MAX_COMPLETION_TOKENS,
+  });
 }
 
 export function classifyOpenAIStatus(status: number): string {

@@ -1,3 +1,4 @@
+import { checkChatContract } from "../../../packages/model-adapters/test/chat-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderDispatchPermit } from "@borg-agent/plugin-sdk";
 import {
@@ -75,6 +76,12 @@ function textStreamFrames(text = "Hello from Copilot"): string[] {
     "data: [DONE]",
   ];
 }
+
+checkChatContract(
+  "borg.copilot",
+  (request) => buildCopilotRequest(request, new CopilotToolMap()),
+  "max_tokens",
+);
 
 describe("Copilot request conversion", () => {
   it("omits token caps", () => {

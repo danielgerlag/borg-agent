@@ -1,4 +1,4 @@
-@borg-agent/contracts 1dedd0456d44d858
+@borg-agent/contracts be27fda1caae1d65
 @borg/plugin-coinbase/contract f2b4b2eabc0b0d2d
 @borg/plugin-feedback/contract 9bc33a30fe9e0840
 @borg/plugin-graphs/contract 428517760f3b88a5

@@ -1,3 +1,4 @@
+import { checkChatContract } from "../../../packages/model-adapters/test/chat-contract";
 import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderDispatchPermit } from "@borg-agent/plugin-sdk";
@@ -116,6 +117,12 @@ function textStreamFrames(text = "Hello from Azure"): string[] {
     "data: [DONE]",
   ];
 }
+
+checkChatContract(
+  "borg.azure",
+  (request) => buildAzureRequest(request, new AzureToolMap()),
+  "max_completion_tokens",
+);
 
 describe("Azure Foundry URL", () => {
   const foundry =

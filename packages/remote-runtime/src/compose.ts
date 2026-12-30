@@ -1,3 +1,4 @@
+import { chatCompletionsRequest } from "@borg/model-adapters";
 import { react } from "@borg/plugin-loop-strategies/service";
 import { CostLedger } from "@borg/plugin-usage/service";
 import { PersonaService } from "@borg/plugin-personas/service";
@@ -161,6 +162,7 @@ function openaiCompatProvider(spec: RemoteRunSpec): LlmProviderContribution {
       destination: baseUrl,
     },
     async complete(request, permit, signal) {
+      const body = JSON.stringify(chatCompletionsBody(model, request));
       await permit.commit();
       const response = await fetch(
         `${baseUrl.replace(/\/$/, "")}/chat/completions`,
@@ -170,7 +172,7 @@ function openaiCompatProvider(spec: RemoteRunSpec): LlmProviderContribution {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(chatCompletionsBody(model, request)),
+          body,
           signal,
         },
       );
@@ -186,51 +188,10 @@ export function chatCompletionsBody(
   model: string,
   request: ModelCompletionRequest,
 ): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    model,
-    messages: request.messages.map(toChatMessage),
-  };
-  if (request.tools.length > 0) {
-    body.tools = request.tools.map((tool) => ({
-      type: "function",
-      function: {
-        name: tool.id,
-        description: tool.description,
-        parameters: tool.inputSchema,
-      },
-    }));
-  }
-  return body;
-}
-
-function toChatMessage(
-  message: ModelCompletionRequest["messages"][number],
-): Record<string, unknown> {
-  if (message.role === "assistant" && message.toolCalls?.length) {
-    return {
-      role: "assistant",
-      content: message.content.trim().length > 0 ? message.content : null,
-      tool_calls: message.toolCalls.map((call) => ({
-        id: call.id,
-        type: "function",
-        function: {
-          name: call.name,
-          arguments: JSON.stringify(call.input ?? {}),
-        },
-      })),
-    };
-  }
-  if (message.role === "tool") {
-    return {
-      role: "tool",
-      tool_call_id: message.toolCallId ?? "",
-      content: message.content,
-    };
-  }
-  return {
-    role: message.role,
-    content: message.content,
-  };
+  return chatCompletionsRequest({ ...request, modelId: model }, {
+    providerId: "borg.runtime.openai",
+    alias: (id) => id,
+  });
 }
 
 export function completionFromChatResponse(payload: unknown): ModelCompletionResult {

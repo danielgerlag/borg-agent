@@ -31,9 +31,11 @@ export type AssistTurn =
   | { kind: "question"; question: AssistQuestion; summary: string }
   | { kind: "graph"; definition: GraphDefinition; summary: string };
 
+type AssistMessage = ModelMessage & { readonly content: string };
+
 export type AssistSession = {
   readonly id: string;
-  readonly messages: readonly ModelMessage[];
+  readonly messages: readonly AssistMessage[];
   readonly pendingQuestion?: AssistQuestion;
 };
 
@@ -128,7 +130,7 @@ export function buildAssistMessages(options: {
   readonly kinds: readonly AssistKind[];
   readonly tools: readonly AssistTool[];
   readonly personas: readonly AssistPersona[];
-}): readonly ModelMessage[] {
+}): readonly AssistMessage[] {
   const kinds = options.kinds.length > 0 ? options.kinds : builtInKinds;
   const kindLines = kinds
     .map((item) => `- ${item.kind} (${item.type}): ${item.label}`)
@@ -354,13 +356,13 @@ function repairUserContent(
 }
 
 export async function generateAssistedTurn(options: {
-  readonly messages: readonly ModelMessage[];
+  readonly messages: readonly AssistMessage[];
   readonly current?: GraphDefinition | undefined;
   readonly kinds: readonly AssistKind[];
   readonly tools: readonly AssistTool[];
   readonly personas: readonly AssistPersona[];
   readonly complete: (
-    messages: readonly ModelMessage[],
+    messages: readonly AssistMessage[],
   ) => Promise<string>;
 }): Promise<{ readonly turn: AssistTurn; readonly raw: string }> {
   const first = await options.complete(options.messages);
