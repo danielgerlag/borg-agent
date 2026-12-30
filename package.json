@@ -24,6 +24,7 @@
     "verify:tla": "node scripts/verify-tla.mjs",
     "api:update": "pnpm build && node scripts/public-api.mjs --write",
     "api:check": "node scripts/public-api.mjs",
+    "test:candidate": "node scripts/test-candidate.mjs",
     "test:starter": "node scripts/test-starter.mjs"
   },
   "devDependencies": {
