@@ -1,3 +1,4 @@
+import { deployDesktop } from "./deploy-desktop.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -39,22 +40,7 @@ execFileSync(pnpm, ["build"], {
   cwd: projectRoot,
   stdio: "inherit",
 });
-execFileSync(
-  pnpm,
-  [
-    "--config.inject-workspace-packages=true",
-    "--filter",
-    "@borg/desktop",
-    "deploy",
-    "--prod",
-    "--node-linker=hoisted",
-    stageDirectory,
-  ],
-  {
-    cwd: projectRoot,
-    stdio: "inherit",
-  },
-);
+deployDesktop(stageDirectory);
 execFileSync(
   packager,
   [

@@ -10,7 +10,8 @@
   ],
   "dependencies": {
     "@borg-agent/kernel": "workspace:*",
-    "@borg/harness": "workspace:*"
+    "@borg/harness": "workspace:*",
+    "@borg/example-print-bench": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

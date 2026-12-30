@@ -1,3 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { distributionPlugins } from "../../../scripts/distribution-plugins.mjs";
+import desktopPackage from "../package.json";
 import { describe, expect, it } from "vitest";
 import { desktopDistribution } from "@borg/distribution-desktop";
 import { helloWorldDistribution } from "@borg/distribution-hello-world";
@@ -62,6 +67,48 @@ function manifestId(manifest: unknown): string {
 }
 
 describe("bundled plugins", () => {
+  it("resolves the generated entries from distributions without app plugin dependencies", () => {
+    expect(Object.keys(desktopPackage.dependencies).filter((name) =>
+      /^@borg\/(plugin|example)-/.test(name),
+    )).toEqual([]);
+    const plugins = distributionPlugins(path.resolve(import.meta.dirname, "../package.json"));
+    expect(plugins.map(({ id }) => id)).toEqual(bundledPluginIds());
+    expect(plugins.filter(({ ui }) => ui).map(({ id }) => id)).toEqual([...baselineUiIds]);
+  });
+
+  it("rejects a plugin available only through a sibling distribution", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "borg-distributions-"));
+    const scope = path.join(root, "node_modules", "@borg");
+    const write = (file: string, contents: unknown) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(contents));
+    };
+    try {
+      const app = path.join(root, "package.json");
+      write(app, { dependencies: { "@borg/distribution-a": "*", "@borg/distribution-b": "*" } });
+      const id = "test.shared";
+      const name = "@borg/plugin-shared";
+      const plugin = path.join(scope, "plugin-shared");
+      write(path.join(plugin, "package.json"), {
+        name, borg: { id, manifest: "borg.plugin.json", main: "/main" },
+      });
+      write(path.join(plugin, "borg.plugin.json"), { id, main: name + "/main" });
+      write(path.join(plugin, "main.js"), {});
+      for (const suffix of ["a", "b"]) {
+        const directory = path.join(scope, "distribution-" + suffix);
+        write(path.join(directory, "package.json"), {
+          main: "index.json", dependencies: suffix === "a" ? { [name]: "*" } : {},
+        });
+        write(path.join(directory, "index.json"), { distribution: { id: suffix, plugins: [id] } });
+      }
+      expect(() => distributionPlugins(app)).toThrow(
+        "@borg/distribution-b declares test.shared without a plugin dependency",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("matches the union of the host distributions and the UI baseline", () => {
     expect(bundledMainPlugins.map((source) => manifestId(source.manifest))).toEqual(
       bundledPluginIds(),

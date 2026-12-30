@@ -9,3 +9,9 @@ packages:
 onlyBuiltDependencies:
   - electron
   - esbuild
+
+# The generated Electron and Vite loaders use bare plugin imports, just as
+# the hoisted production deploy does. Distributions own the dependencies.
+publicHoistPattern:
+  - '@borg/plugin-*'
+  - '@borg/example-*'

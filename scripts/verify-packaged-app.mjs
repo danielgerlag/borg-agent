@@ -1,10 +1,13 @@
+import { deployDesktop } from "./deploy-desktop.mjs";
+import { createRequire } from "node:module";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "@playwright/test";
 
-if (process.platform !== "darwin") {
+const deploy = process.argv.includes("--deploy");
+if (!deploy && process.platform !== "darwin") {
   throw new Error("The packaged app verifier must run on macOS");
 }
 
@@ -12,7 +15,7 @@ const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-const executablePath = path.join(
+const executablePath = deploy ? createRequire(import.meta.url)("electron") : path.join(
   projectRoot,
   ".package",
   "output",
@@ -88,25 +91,51 @@ async function completeSetup(page) {
   await page.getByTestId("chat-workspace").waitFor();
 }
 
+// Stage outside the workspace so a missing package cannot resolve from the repo.
+const stage = deploy ? mkdtempSync(path.join(tmpdir(), "borg-deploy-")) : undefined;
 let application;
 try {
+  if (stage) deployDesktop(stage);
   application = await electron.launch({
     executablePath,
-    args: [`--user-data-dir=${profileDirectory}`],
+    args: [...(stage ? [stage] : []), `--user-data-dir=${profileDirectory}`],
     env: environment,
   });
   const page = await application.firstWindow();
   await page.waitForLoadState("domcontentloaded");
+  if (stage) {
+    const count = await application.evaluate(async ({ app }) => {
+      const path = process.getBuiltinModule("node:path");
+      const fromApp = process.getBuiltinModule("node:module").createRequire(
+        path.join(app.getAppPath(), "package.json"),
+      );
+      const { bundledMainPlugins } = fromApp("./dist/main/bundled-plugins.js");
+      for (const { manifest, loadMain } of bundledMainPlugins) {
+        const resolved = fromApp.resolve(manifest.main);
+        if (!resolved.startsWith(app.getAppPath() + path.sep)) {
+          throw new Error(`Plugin resolved outside the deployment: ${resolved}`);
+        }
+        if ((await loadMain()).id !== manifest.id) {
+          throw new Error(`Wrong deployed plugin for ${manifest.id}`);
+        }
+      }
+      return bundledMainPlugins.length;
+    });
+    process.stdout.write(`Loaded ${count} deployed plugin entry points\n`);
+  }
   await completeSetup(page);
   await page.getByTestId("workspace-view-tab-borg.graphs.operations").click();
   await page.getByTestId("graph-ops-build").click();
   await page.getByTestId("graph-create").click();
   await page.getByTestId("graph-node-option-manual").waitFor();
-  await page.screenshot({
-    path: path.join(projectRoot, ".package", "packaged-smoke.png"),
-  });
+  if (!stage) {
+    await page.screenshot({
+      path: path.join(projectRoot, ".package", "packaged-smoke.png"),
+    });
+  }
   process.stdout.write(`${executablePath}\n`);
 } finally {
   await application?.close();
+  if (stage) rmSync(stage, { recursive: true, force: true });
   rmSync(profileDirectory, { recursive: true, force: true });
 }

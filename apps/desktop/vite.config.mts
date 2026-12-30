@@ -4,15 +4,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
+import { distributionPlugins } from "../../scripts/distribution-plugins.mjs";
 
 const appDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(appDirectory, "../..");
 
 function cjsDependencyEntries(): string[] {
+  const desktopPath = path.join(appDirectory, "package.json");
   const desktop = JSON.parse(
-    readFileSync(path.join(appDirectory, "package.json"), "utf8"),
+    readFileSync(desktopPath, "utf8"),
   ) as { dependencies?: Record<string, string> };
-  const entries: string[] = [];
+  const manifests = new Map(
+    distributionPlugins(desktopPath).map(({ name, packageJson }) => [name, packageJson]),
+  );
   for (const name of Object.keys(desktop.dependencies ?? {})) {
     if (
       (!name.startsWith("@borg/") && !name.startsWith("@borg-agent/")) ||
@@ -22,15 +26,10 @@ function cjsDependencyEntries(): string[] {
       continue;
     }
     const manifestPath = path.join(appDirectory, "node_modules", name, "package.json");
-    let manifest: { main?: string; exports?: Record<string, unknown> };
-    try {
-      manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-        main?: string;
-        exports?: Record<string, unknown>;
-      };
-    } catch {
-      continue;
-    }
+    manifests.set(name, JSON.parse(readFileSync(manifestPath, "utf8")));
+  }
+  const entries: string[] = [];
+  for (const [name, manifest] of manifests) {
     const manifestExports = manifest.exports;
     if (typeof manifestExports === "object" && manifestExports !== null) {
       for (const [subpath, target] of Object.entries(manifestExports)) {
