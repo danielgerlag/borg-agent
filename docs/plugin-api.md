@@ -159,6 +159,21 @@ User messages can include `{ type: "image", mediaType: "image/png", data: base64
 
 Assistant messages and completion results can carry `reasoning`, an array of `{ text, signature? }` or `{ type: "redacted_thinking", data }` blocks. Forward approved blocks unchanged with the assistant message when continuing a conversation. Anthropic preserves signed and redacted blocks in order before text and tools. Both count towards size limits and replay identity. The scanner checks text and signatures. Treat opaque data as private provider state and keep it out of scans, diagnostics and logs. Reasoning stays out of visible token events.
 
+#### Model limits
+
+Hosts can supply positive integer limits in `createKernel({ modelLimits, ... })` or in the gateway's `options`.
+
+| Option | Default | Applies to |
+| --- | --- | --- |
+| `maxRequestBytes` | 16 MiB | Compact UTF-8 JSON of the provider request, including tools and the selected provider’s options |
+| `maxRequestParts` | 4,096 | Array entries across the request, including messages, content parts, reasoning blocks, tools and nested JSON arrays |
+| `maxHeldOutputBytes` | 1 MiB | Buffered response data and the compact UTF-8 JSON of content, reasoning and tool calls |
+| `maxHeldOutputParts` | 4,096 | Streamed blocks and array entries in the result |
+
+The gateway rejects requests over the limit before formatting, preparing a journal record or dispatching. JSON nesting is limited to 128 levels. A failure after dispatch leaves a terminal journal record and retains reported usage.
+
+Provider authors should check `permit.maxOutputBytes` and `permit.maxOutputParts` as data arrives. Count tool names, IDs, arguments, thinking, signatures and opaque values along with visible text. Bound unfinished stream frames separately and cancel the reader on failure. The bundled adapters allow 16 KiB beyond the output byte limit for framing and metadata in any single wire event.
+
 ### `ctx.loops`
 
 All methods require `loops.start`: `start` `get` `list` `pause` `resume` `cancel` `subscribe`.

@@ -234,6 +234,9 @@ export interface PluginTools {
 }
 
 export interface ProviderDispatchPermit {
+  /** Bound streamed data as it arrives, including tool arguments and reasoning. */
+  readonly maxOutputBytes?: number;
+  readonly maxOutputParts?: number;
   commit(): Promise<void>;
 }
 

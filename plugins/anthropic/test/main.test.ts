@@ -456,6 +456,68 @@ describe("AnthropicProvider", () => {
     });
   });
 
+  it.each([
+    {
+      name: "thinking",
+      start: { type: "thinking", thinking: "" },
+      delta: { type: "thinking_delta", thinking: "秘密".repeat(8) },
+    },
+    {
+      name: "signature",
+      start: { type: "thinking", thinking: "private" },
+      delta: { type: "signature_delta", signature: "signature".repeat(4) },
+    },
+    {
+      name: "redacted thinking",
+      start: { type: "redacted_thinking", data: "opaque".repeat(6) },
+    },
+    {
+      name: "tool arguments",
+      start: { type: "tool_use", id: "call_1", name: "tools_echo", input: {} },
+      delta: { type: "input_json_delta", partial_json: '{"text":"sensitive payload"}' },
+    },
+  ])("cancels oversized $name before the next stream read", async ({ start, delta }) => {
+    const events = [
+      { type: "content_block_start", index: 0, content_block: start },
+      ...(delta ? [{ type: "content_block_delta", index: 0, delta }] : []),
+    ];
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
+      },
+      // Deliberately leave the stream open. Waiting for the next event would hang.
+      cancel,
+    });
+    const provider = new AnthropicProvider({
+      fetchImpl: async () => new Response(body),
+      getApiKey: async () => "sk-ant-test",
+    });
+    const onToken = vi.fn();
+    const permit = { ...createProviderDispatchPermit(), maxOutputBytes: 32 };
+    await expect(provider.complete({
+      modelId: ANTHROPIC_DEFAULT_MODEL,
+      messages: [{ role: "user", content: "echo" }],
+      tools: [{ id: "tools.echo", description: "Echo", inputSchema: { type: "object" } }],
+    }, permit, new AbortController().signal, onToken)).rejects.toEqual(new Error(SAFE_ANTHROPIC_ERRORS.protocol));
+    expect(permit.commit).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(onToken).not.toHaveBeenCalled();
+  });
+
+  it("bounds the number of reasoning and tool blocks across one turn", async () => {
+    const provider = new AnthropicProvider({
+      fetchImpl: async () => sseResponse(toolStreamFrames(true)),
+      getApiKey: async () => "sk-ant-test",
+    });
+    await expect(provider.complete({
+      modelId: ANTHROPIC_DEFAULT_MODEL,
+      messages: [{ role: "user", content: "echo" }],
+      tools: [{ id: "tools.echo", description: "Echo", inputSchema: { type: "object" } }],
+    }, { ...createProviderDispatchPermit(), maxOutputParts: 2 }, new AbortController().signal))
+      .rejects.toEqual(new Error(SAFE_ANTHROPIC_ERRORS.protocol));
+  });
+
   it("preserves redacted and signed thinking in order on the tool-result turn", async () => {
     const onToken = vi.fn();
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {

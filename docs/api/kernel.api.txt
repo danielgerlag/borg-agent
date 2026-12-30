@@ -79,7 +79,7 @@ import { CommandEventBus } from "./command-event-bus";
 import { type Distribution } from "./distribution";
 import { InteractionService } from "./interaction-service";
 import { LoopManager } from "./loop-manager";
-import { ModelGateway } from "./model-gateway";
+import { ModelGateway, type ModelGatewayOptions } from "./model-gateway";
 import { NotificationService, type OsNotificationHandler } from "./notification-service";
 import { ConfigFacade, SecretFacade } from "./persistence";
 import { PluginManager, type PluginSource } from "./plugin-manager";
@@ -102,6 +102,7 @@ export interface KernelHost {
     readonly logError?: (message: string, error: unknown) => void;
 }
 export interface CreateKernelOptions {
+    readonly modelLimits?: Omit<ModelGatewayOptions, "fallbackPreferences">;
     readonly plugins: readonly PluginSource[];
     /** When set, only these plugins activate. Order follows `plugins`. */
     readonly distribution?: Distribution;
@@ -767,7 +768,10 @@ export interface ModelGatewayAuthorizerPort {
 }
 export interface ModelGatewayOptions {
     readonly fallbackPreferences?: readonly string[];
+    readonly maxRequestBytes?: number;
+    readonly maxRequestParts?: number;
     readonly maxHeldOutputBytes?: number;
+    readonly maxHeldOutputParts?: number;
 }
 export interface ModelGatewayDependencies {
     readonly journal: DurableModelCallJournal;

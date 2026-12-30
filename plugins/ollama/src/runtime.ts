@@ -1,4 +1,4 @@
-import { chatCompletionsRequest } from "@borg/model-adapters";
+import { chatCompletionsRequest, ModelStreamBudget, type SseFrame } from "@borg/model-adapters";
 import {
   z,
   type JsonValue,
@@ -312,6 +312,7 @@ export class OllamaProvider implements LlmProviderContribution {
     try {
       return await readOpenAICompatStream(
         response.body,
+        new ModelStreamBudget(permit),
         tools,
         combined,
         onToken,
@@ -354,13 +355,9 @@ export class OllamaProvider implements LlmProviderContribution {
   }
 }
 
-interface SseFrame {
-  readonly event: string;
-  readonly data: string;
-}
-
 async function readOpenAICompatStream(
   body: ReadableStream<Uint8Array>,
+  budget: ModelStreamBudget,
   tools: OllamaToolMap,
   signal: AbortSignal,
   onToken: ((token: string) => void | Promise<void>) | undefined,
@@ -368,9 +365,6 @@ async function readOpenAICompatStream(
     | ((usage: ModelCompletionResult["usage"]) => void | Promise<void>)
     | undefined,
 ): Promise<ModelCompletionResult> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
   let text = "";
   let usageParts: OllamaUsageParts = {
     inputTokens: 0,
@@ -410,24 +404,9 @@ async function readOpenAICompatStream(
     toolBlocks.clear();
   };
 
-  try {
-    while (!completed) {
-      signal.throwIfAborted();
-      const { done, value } = await reader.read();
-      if (done) {
-        buffer += decoder.decode();
-        await parseSseFrames(buffer, handleEvent);
-        break;
-      }
-      buffer += decoder.decode(value, { stream: true });
-      const frames = splitSseBuffer(buffer);
-      buffer = frames.rest;
-      for (const frame of frames.frames) {
-        await handleEvent(frame);
-      }
-    }
-  } finally {
-    reader.releaseLock();
+  for await (const frame of budget.frames(body, signal)) {
+    await handleEvent(frame);
+    if (completed) break;
   }
 
   if (!completed) {
@@ -479,7 +458,7 @@ async function readOpenAICompatStream(
     }
     const delta = asObject(choice.delta) ?? {};
     if (typeof delta.content === "string" && delta.content.length > 0) {
-      text += delta.content;
+      text += budget.take(delta.content);
       if (onToken) {
         await onToken(delta.content);
       }
@@ -496,72 +475,22 @@ async function readOpenAICompatStream(
       }
       let state = toolBlocks.get(index);
       if (!state) {
+        budget.part();
         state = { id: "", name: "", json: "" };
         toolBlocks.set(index, state);
       }
       if (typeof call.id === "string" && call.id.length > 0) {
-        state.id = call.id;
+        state.id = budget.take(call.id);
       }
       const fn = asObject(call.function) ?? {};
       if (typeof fn.name === "string" && fn.name.length > 0) {
-        state.name = tools.resolve(fn.name);
+        state.name = budget.take(tools.resolve(fn.name));
       }
       if (typeof fn.arguments === "string") {
-        state.json += fn.arguments;
+        state.json += budget.take(fn.arguments);
       }
     }
   }
-}
-
-function splitSseBuffer(buffer: string): {
-  readonly frames: readonly SseFrame[];
-  readonly rest: string;
-} {
-  const frames: SseFrame[] = [];
-  let rest = buffer;
-  while (true) {
-    const separator = rest.search(/\r?\n\r?\n/);
-    if (separator < 0) {
-      break;
-    }
-    const raw = rest.slice(0, separator);
-    const match = rest.slice(separator).match(/^\r?\n\r?\n/);
-    rest = rest.slice(separator + (match?.[0].length ?? 2));
-    const frame = parseSseFrame(raw);
-    if (frame) {
-      frames.push(frame);
-    }
-  }
-  return { frames, rest };
-}
-
-async function parseSseFrames(
-  buffer: string,
-  handle: (frame: SseFrame) => void | Promise<void>,
-): Promise<void> {
-  const { frames, rest } = splitSseBuffer(`${buffer}\n\n`);
-  if (rest.trim().length > 0 && frames.length === 0) {
-    throw new Error(SAFE_OLLAMA_ERRORS.protocol);
-  }
-  for (const frame of frames) {
-    await handle(frame);
-  }
-}
-
-function parseSseFrame(raw: string): SseFrame | undefined {
-  let event = "message";
-  const data: string[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (line.startsWith("event:")) {
-      event = line.slice(6).trim();
-    } else if (line.startsWith("data:")) {
-      data.push(line.slice(5).trimStart());
-    }
-  }
-  if (data.length === 0) {
-    return undefined;
-  }
-  return { event, data: data.join("\n") };
 }
 
 function parseToolInput(json: string): JsonValue {
@@ -606,5 +535,5 @@ function isAbortError(error: unknown): boolean {
 }
 
 async function discardBody(response: Response): Promise<void> {
-  await response.arrayBuffer().catch(() => undefined);
+  await response.body?.cancel().catch(() => undefined);
 }

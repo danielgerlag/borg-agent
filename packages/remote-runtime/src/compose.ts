@@ -1,4 +1,4 @@
-import { chatCompletionsRequest } from "@borg/model-adapters";
+import { chatCompletionsRequest, readBoundedJson } from "@borg/model-adapters";
 import { react } from "@borg/plugin-loop-strategies/service";
 import { CostLedger } from "@borg/plugin-usage/service";
 import { PersonaService } from "@borg/plugin-personas/service";
@@ -182,9 +182,10 @@ function openaiCompatProvider(spec: RemoteRunSpec): LlmProviderContribution {
         },
       );
       if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         throw new Error(`Model HTTP ${response.status}`);
       }
-      return completionFromChatResponse(await response.json());
+      return completionFromChatResponse(await readBoundedJson(response, permit.maxOutputBytes));
     },
   };
 }

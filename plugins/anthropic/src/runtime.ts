@@ -1,4 +1,4 @@
-import { textContent } from "@borg/model-adapters";
+import { textContent, ModelStreamBudget, type SseFrame } from "@borg/model-adapters";
 import {
   z,
   UnsupportedModelInputError,
@@ -464,6 +464,7 @@ export class AnthropicProvider implements LlmProviderContribution {
     try {
       return await this.#readStream(
         response.body,
+        new ModelStreamBudget(permit),
         tools,
         request.modelId,
         combined,
@@ -521,6 +522,7 @@ export class AnthropicProvider implements LlmProviderContribution {
 
   async #readStream(
     body: ReadableStream<Uint8Array>,
+    budget: ModelStreamBudget,
     tools: WireToolMap,
     modelId: string,
     signal: AbortSignal,
@@ -529,9 +531,6 @@ export class AnthropicProvider implements LlmProviderContribution {
       | ((usage: ModelCompletionResult["usage"]) => void | Promise<void>)
       | undefined,
   ): Promise<ModelCompletionResult> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     let text = "";
     let usageParts: AnthropicUsageParts = {
       inputTokens: 0,
@@ -561,24 +560,9 @@ export class AnthropicProvider implements LlmProviderContribution {
       });
     };
 
-    try {
-      while (!completed) {
-        signal.throwIfAborted();
-        const { done, value } = await reader.read();
-        if (done) {
-          buffer += decoder.decode();
-          await parseSseFrames(buffer, handleEvent);
-          break;
-        }
-        buffer += decoder.decode(value, { stream: true });
-        const frames = splitSseBuffer(buffer);
-        buffer = frames.rest;
-        for (const frame of frames.frames) {
-          await handleEvent(frame);
-        }
-      }
-    } finally {
-      reader.releaseLock();
+    for await (const frame of budget.frames(body, signal)) {
+      await handleEvent(frame);
+      if (completed) break;
     }
 
     if (!completed) {
@@ -631,6 +615,7 @@ export class AnthropicProvider implements LlmProviderContribution {
       }
       if (type === "content_block_start") {
         if (active || payload.index !== nextIndex) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+        budget.part();
         const block = payload.content_block as Record<string, unknown> | undefined;
         // The model contract represents reasoning first, followed by text and tools.
         // Reject unrepresentable order instead of changing a signed turn on replay.
@@ -638,24 +623,24 @@ export class AnthropicProvider implements LlmProviderContribution {
           if (pastReasoning || typeof block.data !== "string" || !block.data) {
             throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
           }
-          active = { type: "redacted_thinking", data: block.data };
+          active = { type: "redacted_thinking", data: budget.take(block.data) };
         } else if (block?.type === "thinking") {
           if (pastReasoning || typeof block.thinking !== "string" ||
               (block.signature !== undefined && typeof block.signature !== "string")) {
             throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
           }
-          active = { type: "thinking", text: block.thinking, signature: block.signature ?? "" };
+          active = { type: "thinking", text: budget.take(block.thinking), signature: budget.take(block.signature ?? "") };
         } else if (block?.type === "tool_use") {
           if (typeof block.id !== "string" || typeof block.name !== "string") {
             throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
           }
           pastReasoning = true;
-          active = { type: "tool_use", id: block.id, name: tools.resolve(block.name), json: "" };
+          active = { type: "tool_use", id: budget.take(block.id), name: budget.take(tools.resolve(block.name)), json: "" };
         } else if (block?.type === "text" && typeof block.text === "string" && !finishedTools.length) {
           pastReasoning = true;
           active = { type: "text" };
           if (block.text) {
-            text += block.text;
+            text += budget.take(block.text);
             await onToken?.(block.text);
           }
         } else {
@@ -667,16 +652,16 @@ export class AnthropicProvider implements LlmProviderContribution {
         if (!active || payload.index !== nextIndex) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         const delta = payload.delta as Record<string, unknown> | undefined;
         if (active.type === "thinking" && delta?.type === "thinking_delta" && typeof delta.thinking === "string") {
-          active.text += delta.thinking;
+          active.text += budget.take(delta.thinking);
         } else if (active.type === "thinking" && delta?.type === "signature_delta" && typeof delta.signature === "string") {
-          active.signature += delta.signature;
+          active.signature += budget.take(delta.signature);
         } else if (active.type === "text" && delta?.type === "text_delta" && typeof delta.text === "string") {
           if (delta.text) {
-            text += delta.text;
+            text += budget.take(delta.text);
             await onToken?.(delta.text);
           }
         } else if (active.type === "tool_use" && delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
-          active.json += delta.partial_json;
+          active.json += budget.take(delta.partial_json);
         } else {
           throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         }
@@ -709,62 +694,6 @@ export class AnthropicProvider implements LlmProviderContribution {
       }
     }
   }
-}
-
-interface SseFrame {
-  readonly event: string;
-  readonly data: string;
-}
-
-function splitSseBuffer(buffer: string): {
-  readonly frames: readonly SseFrame[];
-  readonly rest: string;
-} {
-  const frames: SseFrame[] = [];
-  let rest = buffer;
-  while (true) {
-    const separator = rest.search(/\r?\n\r?\n/);
-    if (separator < 0) {
-      break;
-    }
-    const raw = rest.slice(0, separator);
-    const match = rest.slice(separator).match(/^\r?\n\r?\n/);
-    rest = rest.slice(separator + (match?.[0].length ?? 2));
-    const frame = parseSseFrame(raw);
-    if (frame) {
-      frames.push(frame);
-    }
-  }
-  return { frames, rest };
-}
-
-async function parseSseFrames(
-  buffer: string,
-  handle: (frame: SseFrame) => void | Promise<void>,
-): Promise<void> {
-  const { frames, rest } = splitSseBuffer(`${buffer}\n\n`);
-  if (rest.trim().length > 0 && frames.length === 0) {
-    throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
-  }
-  for (const frame of frames) {
-    await handle(frame);
-  }
-}
-
-function parseSseFrame(raw: string): SseFrame | undefined {
-  let event = "message";
-  const data: string[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (line.startsWith("event:")) {
-      event = line.slice(6).trim();
-    } else if (line.startsWith("data:")) {
-      data.push(line.slice(5).trimStart());
-    }
-  }
-  if (data.length === 0) {
-    return undefined;
-  }
-  return { event, data: data.join("\n") };
 }
 
 function mergeUsage(
@@ -812,5 +741,5 @@ function isAbortError(error: unknown): boolean {
 }
 
 async function discardBody(response: Response): Promise<void> {
-  await response.arrayBuffer().catch(() => undefined);
+  await response.body?.cancel().catch(() => undefined);
 }
