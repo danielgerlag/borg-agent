@@ -428,7 +428,13 @@ describe("createKernel distribution", () => {
     });
     await kernel.start();
 
-    expect(kernel.personas?.getDefault().preferredModels).toEqual(minimalDistribution.defaults.models);
+    const profile = kernel.profiles?.getDefault();
+    expect(profile?.preferredModels).toEqual(minimalDistribution.defaults.models);
+    expect(Object.isFrozen(profile)).toBe(true);
+    expect(Object.isFrozen(profile?.preferredModels)).toBe(true);
+    expect(profile).not.toHaveProperty("mcpServers");
+    expect(profile).not.toHaveProperty("name");
+    expect(kernel.profiles).not.toHaveProperty("update");
     expect(extraActivate).not.toHaveBeenCalled();
     expect(optionalActivate).not.toHaveBeenCalled();
     expect(kernel.plugins.getActivePluginIds()).toEqual([

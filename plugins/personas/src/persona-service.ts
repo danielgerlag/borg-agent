@@ -3,7 +3,7 @@ import {
   personaSchema,
   type Persona,
 } from "@borg-agent/contracts";
-import { z, type JsonValue } from "@borg-agent/plugin-sdk";
+import { z, type AgentProfile, type JsonValue } from "@borg-agent/plugin-sdk";
 import type { StoreFacade } from "@borg-agent/kernel";
 
 const PERSONA_NAMESPACE = "system.personas";
@@ -73,7 +73,22 @@ function normalizeState(candidate: unknown): PersonaState {
   };
 }
 
+function profile(persona: Persona): AgentProfile {
+  const { id, instructions, preferredModels, secondaryModels, allowedTools,
+    skillIds, loopStrategy, toolExecutionMode, archived } = persona;
+  return Object.freeze({ id, instructions, preferredModels, secondaryModels,
+    allowedTools, skillIds, loopStrategy, toolExecutionMode, archived });
+}
+
 export class PersonaService {
+  readonly profiles = {
+    get: (id: string) => {
+      const persona = this.get(id);
+      return persona && profile(persona);
+    },
+    getDefault: () => profile(this.getDefault()),
+  };
+
   #state: PersonaState | undefined;
   #writeQueue = Promise.resolve();
 

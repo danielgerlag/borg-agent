@@ -192,10 +192,23 @@ export function defineTool<
   return Object.freeze(tool);
 }
 
+/** Runtime view of an agent. Hosts own storage and product settings. */
+export interface AgentProfile {
+  readonly id: string;
+  readonly instructions: string;
+  readonly preferredModels: readonly string[];
+  readonly secondaryModels: readonly string[];
+  readonly allowedTools: readonly string[];
+  readonly skillIds: readonly string[];
+  readonly loopStrategy: string;
+  readonly toolExecutionMode?: string;
+  readonly archived?: boolean;
+}
+
 export interface ToolProviderScope {
   readonly runId: string;
   readonly ownerPluginId: string;
-  readonly persona?: Persona | undefined;
+  readonly persona?: AgentProfile | undefined;
   readonly personaId?: string | undefined;
   readonly sessionId?: string | undefined;
   readonly workspaceRoot?: string | undefined;
@@ -336,9 +349,19 @@ export interface LoopTurn {
 /** Wrappers must await next exactly once. The kernel owns all inputs and results. */
 export type LoopCallWrapper = (turn: LoopTurn, next: () => Promise<void>) => Promise<void>;
 
+/** A strategy chooses how to proceed with approved model output.
+ * Only the kernel can dispatch the tool calls or release the final answer. */
+export type LoopDecision = "finish" | "tools" | { readonly observation: string };
+
+export interface LoopCompletion {
+  readonly content: string | undefined;
+  readonly toolCallCount: number;
+}
+
 export interface LoopStrategyContribution {
   readonly id: string;
   readonly useTools?: boolean;
+  decide(turn: LoopTurn, completion: LoopCompletion): LoopDecision | Promise<LoopDecision>;
   /** Extra context goes through the normal input scanner as user content. */
   beforeModel?(turn: LoopTurn): Promise<string | void> | string | void;
   wrapModelCall?: LoopCallWrapper;

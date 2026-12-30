@@ -1,4 +1,4 @@
-import type { HostServiceContext, HostModules, HostServices } from "./host-services";
+import type { HostServiceContext, HostModules, AgentProfiles } from "./host-services";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { pluginManifestSchema, type Disposable } from "@borg-agent/plugin-sdk";
@@ -75,10 +75,9 @@ export interface Kernel {
   readonly notifications: NotificationService;
   readonly interactions: InteractionService;
   readonly loops: LoopManager;
-  readonly personas: HostServices["personas"];
+  readonly profiles: AgentProfiles | undefined;
   readonly skills: SkillService;
   readonly models: ModelGateway;
-  readonly costs: HostServices["costs"];
   readonly workspaces: WorkspaceService;
   /**
    * Activates the config store, secret store, then every other plugin. Throws on bootstrap failure; services stay usable.
@@ -252,7 +251,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     bus, store, config, secrets, classification, scanners, authorizer, skills,
     workspaces, fallbackPreferences, hostVersion: KERNEL_VERSION, openExternal, logError,
   });
-  const { costs, personas, sandbox } = modules?.services ?? {};
+  const profiles = modules?.profiles;
   const executions = new ExecutionSecurityService(store);
   const tools = new ToolService(interactions, {
     classification,
@@ -265,28 +264,27 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     executions,
     scanners,
     authorizer,
-    costs,
     options: {
       fallbackPreferences,
     },
   });
   const memory = new MemoryFacade();
-  const prompts = new PromptAssembler(personas, memory, skills);
+  const prompts = new PromptAssembler(profiles, memory, skills);
   let installedPlugins: PluginManager | undefined;
   const loops = new LoopManager(
     models,
     executions,
     tools,
-    costs,
-    (pluginId) =>
-      pluginId === "kernel.loop" ||
-      installedPlugins?.hasPermission(pluginId, "tools.invoke") === true,
-    personas,
-    prompts,
-    workspaces,
-    sandbox,
-    modules?.strategies,
+    {
+      canInvokeTools: (pluginId) => pluginId === "kernel.loop" ||
+        installedPlugins?.hasPermission(pluginId, "tools.invoke") === true,
+      profiles,
+      prompts,
+      workspaces,
+      strategies: modules?.strategies,
+    },
   );
+  modules?.connect?.(loops, models);
   const plugins = new PluginManager(bus, KERNEL_API_VERSION, {
     config,
     store,
@@ -303,8 +301,8 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     memory,
     workspaces,
     scanners,
-    ...modules?.services,
-    ...modules?.connect?.(loops),
+    profiles,
+    capabilities: modules?.capabilities,
     executionResultFlow: (pluginId, subject) => {
       if (detachedResults) {
         return detachedResults.some(
@@ -374,7 +372,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
       throw new Error("The selected config store did not install its provider");
     }
     await executions.initialize();
-    await personas?.initialize();
+    await modules?.initialize?.();
     await skills.initialize();
     assertStarting();
 
@@ -476,10 +474,9 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     notifications,
     interactions,
     loops,
-    personas,
+    profiles,
     skills,
     models,
-    costs,
     workspaces,
     start,
     stop,

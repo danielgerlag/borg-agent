@@ -1,11 +1,9 @@
-import { desktopModules } from "@borg/host-services";
+import { createDesktopKernel, type DesktopKernel } from "@borg/host-services";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   KERNEL_VERSION,
-  createKernel,
   type Distribution,
-  type Kernel,
 } from "@borg-agent/kernel";
 import { z, type Disposable } from "@borg-agent/plugin-sdk";
 import {
@@ -56,7 +54,7 @@ const setupSchema = z.object({
 
 let mainWindow: BrowserWindow | undefined;
 let tray: Tray | undefined;
-let kernel: Kernel | undefined;
+let kernel: DesktopKernel | undefined;
 let removeEmbeddedContentProtocol: (() => void) | undefined;
 let removeIpcBridge: (() => Promise<void>) | undefined;
 let notificationSubscription: Disposable | undefined;
@@ -523,8 +521,7 @@ if (!app.requestSingleInstanceLock()) {
     removeEmbeddedContentProtocol = installEmbeddedContentProtocol();
     createTray();
 
-    kernel = createKernel({
-      modules: desktopModules,
+    kernel = createDesktopKernel({
       plugins: bundledMainPlugins,
       distribution: hostDistribution(),
       host: {
@@ -594,7 +591,6 @@ if (!app.requestSingleInstanceLock()) {
       refreshRunCounts();
       rebuildTrayMenu();
     });
-    if (!kernel.personas || !kernel.costs) throw new Error("Desktop services unavailable");
     removeIpcBridge = registerIpcBridge({
       bus: kernel.bus,
       plugins: kernel.plugins,

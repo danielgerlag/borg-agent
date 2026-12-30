@@ -185,6 +185,8 @@ describe("createKernel", () => {
         activate(context) {
           context.capability("borg.loopStrategies", "^1").register({
             id: "test.strategy.short",
+            useTools: true,
+            decide: ({ turn }) => turn === 0 ? "tools" : "finish",
             beforeModel: () => "use the echo tool",
             afterTurn: ({ turn }) => { afterTurn(turn); },
             onCompact: compact,
@@ -289,8 +291,9 @@ describe("createKernel", () => {
     });
     await kernel.start();
 
-    expect(kernel.personas).toBeUndefined();
-    expect(kernel.costs).toBeUndefined();
+    expect(kernel.profiles).toBeUndefined();
+    expect(kernel).not.toHaveProperty("personas");
+    expect(kernel).not.toHaveProperty("costs");
     expect(kernel.plugins.getActivePluginIds()).toEqual([
       "test.config",
       "test.secrets",

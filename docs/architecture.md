@@ -23,7 +23,7 @@ The following are architectural constraints, not open design questions:
 1. Electron main is the kernel. There is no Rust daemon or local client/server tier.
 2. Closing the window hides it. The kernel, loops, graphs, bots, connectors, and schedulers continue. Only explicit Quit stops them.
 3. Borg always has a tray icon with show/hide, pending-interaction state, running counts, and Quit.
-4. Personas are kernel-owned and are consumed uniformly by chat, bots, graphs, MCP, and loops.
+4. The persona plugin supplies persona records to chat, bots, graphs and MCP. Loops consume read-only agent profiles.
 5. The product is plugins. They execute in-process. Bundled and future third-party plugins use the same manifest, SDK, validation, and loader.
 6. Graphs are HiveMind-inspired workflows renamed in code and UI. `borg.graphs` owns a custom graph engine and must not depend on LangGraph.
 7. ReAct, CodeAct and contributed strategies share one kernel dispatch path.
@@ -607,7 +607,7 @@ Same-plugin main/UI communication still uses public commands/events. A plugin ca
 
 ## Personas
 
-The persona plugin persists and validates profiles through `PersonaService`. The model includes these fields.
+The persona plugin persists and validates records through `PersonaService`. Its read-only `AgentProfiles` adapter exposes only the ID, instructions, model preferences, skills, tool restrictions, strategy, execution mode and archive flag to the kernel. MCP reads server configuration through the permission-checked persona capability. The full persona record includes these fields.
 
 ```ts
 interface Persona {
@@ -620,7 +620,7 @@ interface Persona {
   promptTemplates: { id: string; name: string; prompt: string }[];
   allowedTools: string[];        // exact IDs/globs, "*" means all
   mcpServers: McpServerConfig[];
-  loopStrategy: string; // built-in or registered strategy id
+  loopStrategy: string; // host or plugin strategy id
   toolExecutionMode: "sequential-partial" | "sequential-full" | "parallel";
   skillIds: string[];
   contextMapStrategy?: "general" | "code" | "advanced";
@@ -671,7 +671,7 @@ Plugins that need a non-agent auxiliary completion use `ctx.models.complete` wit
 
 Closing the laptop lid suspends Electron. A loop that lives only in `LoopManager` stops with it. Unattended runs therefore execute in a headless `borg-runtime` process on a worker the user owns: a local detached child for the protocol proof, an Azure VM, or a Kubernetes Job. The desktop plugin `borg.remote` provisions the worker, writes a `RemoteRunSpec`, and later reads `status.json`. Local spawn sets `ELECTRON_RUN_AS_NODE=1` so the Electron binary runs the CLI as Node. Azure status goes to a user-owned storage account. Kubernetes Jobs mount the spec ConfigMap. Specs set `unattended: true` and only `tools.echo` or `filesystem.read`. Borg does not operate a hosted relay.
 
-Register a `LoopStrategyContribution` through `ctx.capability("borg.loopStrategies", "^1")`. Its hooks can supply extra context, wrap guarded model and tool calls, observe completed turns and summarize discarded messages. Only the host can enable a code parser. The kernel owns the scanner and approval pipeline, dispatch, cancellation and result delivery. See [loop strategies and context](../packages/kernel/README.md#loop-strategies-and-context) for selection and budgets.
+Register a `LoopStrategyContribution` through `ctx.capability("borg.loopStrategies", "^1")`. Its hooks can supply extra context, wrap guarded model and tool calls, observe completed turns and summarize discarded messages. The selected strategy decides whether to dispatch the original tool calls, submit an observation or finish. The desktop host installs ReAct and CodeAct from the loop strategy package. Only the trusted CodeAct factory receives a sandbox and a session workspace. The kernel owns the scanner and approval pipeline, dispatch, cancellation and result delivery. See [loop strategies and context](../packages/kernel/README.md#loop-strategies-and-context) for selection and budgets.
 
 Loop events include run state, model start/token/end, tool-call arguments/start/result, interaction wait, usage, final output, cancellation, and failure. Provider chunks do not enter this stream. A `model_token` event means the completed output passed kernel policy and is safe to display.
 
@@ -916,7 +916,7 @@ Base Slice 5 triggers are manual, schedule, and incoming message. Base tasks are
 - `call_tool` invokes `ctx.tools` and therefore the kernel pipeline.
 - `invoke_agent` starts the one kernel loop runtime with a persona and graph workspace.
 - `delay` registers a kernel timer and persists its deadline.
-- `invoke_prompt` resolves a kernel persona prompt and starts a loop/auxiliary model call as appropriate.
+- `invoke_prompt` resolves a persona prompt and starts a loop/auxiliary model call as appropriate.
 - `feedback_gate` invokes `borg.feedback.ask`; it does not import chat or call `ctx.interactions` directly.
 - `incoming_message` subscribes to `borg.channel.inboundMessage`.
 
@@ -930,7 +930,7 @@ The inventory is under [Bundled plugins](#bundled-plugins). This section is owne
 
 ### `borg.chat`
 
-Owns session persistence, transcript, workspace browser, streaming projection, sub-agent UX, main workspace view, and active-session widget. It invokes kernel loops and tools, consumes kernel personas, and owns `borg.chat.append`. It does not own interactions, personas, graph execution, models, or MCP.
+Owns session persistence, transcript, workspace browser, streaming projection, sub-agent UX, main workspace view, and active-session widget. It invokes kernel loops and tools, reads the persona capability, and owns `borg.chat.append`. It does not own interactions, personas, graph execution, models, or MCP.
 
 ### `borg.bots`
 
@@ -1013,7 +1013,7 @@ interface UsageRecord {
 }
 ```
 
-`ModelGateway` is the only model-usage writer. `CostLedger` projects process-session totals for `cost.read`; plugins cannot create or edit usage records.
+`ModelGateway` emits usage events for dispatched calls. The desktop and remote hosts connect the usage plugin’s `CostLedger` to those events and forward per-run totals to the loop. Plugins with `cost.read` can query session totals.
 
 Audit records capture security decisions, plugin lifecycle, outbound sends, interactions, tool calls, and overrides. Sensitive arguments/results are represented by classification-aware summaries or hashes, not copied blindly.
 

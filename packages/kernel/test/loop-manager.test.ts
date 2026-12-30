@@ -70,21 +70,11 @@ function createLoopRuntime(
   canInvokeTools?: (pluginId: string) => boolean,
 ) {
   const runtime = createSecurityRuntime();
-  const loops =
-    canInvokeTools === undefined
-      ? new LoopManager(
-          runtime.models,
-          runtime.executions,
-          runtime.tools,
-          runtime.costs,
-        )
-      : new LoopManager(
-          runtime.models,
-          runtime.executions,
-          runtime.tools,
-          runtime.costs,
-          canInvokeTools,
-        );
+  const loops = new LoopManager(
+    runtime.models, runtime.executions, runtime.tools,
+    { ...(canInvokeTools && { canInvokeTools }), strategies: [react] },
+  );
+  runtime.costs.subscribeRuns((event) => loops.reportUsage(event));
   return { ...runtime, loops };
 }
 
@@ -184,6 +174,71 @@ function createRuntime() {
 }
 
 describe("LoopManager", () => {
+  it("runs a single guarded completion when the host installs no strategies", async () => {
+    const { models, executions, tools } = createSecurityRuntime();
+    const loops = new LoopManager(models, executions, tools);
+    let calls = 0;
+    registerModelProvider(models, "test.model", {
+      id: "test.model",
+      models: ["test"],
+      egress: TEST_PROVIDER_EGRESS,
+      async complete(request, permit) {
+        await permit.commit();
+        calls++;
+        expect(request.tools).toEqual([]);
+        return { content: "done", usage: { inputTokens: 1, outputTokens: 1 } };
+      },
+    });
+    const run = await loops.start(loopStartInput("single", { prompt: "hello" }));
+    await vi.waitFor(() => expect(loops.get(run.id)?.output).toBe("done"));
+    expect(calls).toBe(1);
+  });
+
+  it("accepts strategy observations and only releases an approved completion", async () => {
+    const { loops, models } = createLoopRuntime();
+    const privilegedFactory = vi.fn();
+    const strategy = {
+      id: "test.review.revise",
+      create: privilegedFactory,
+      decide: ({ turn }: { turn: number }) =>
+        turn === 0 ? { observation: "Check the answer" } : "finish" as const,
+    };
+    const registration = loops.registerStrategy("test.review", strategy);
+    registerModelProvider(models, "test.model", {
+      id: "test.model",
+      models: ["test"],
+      egress: TEST_PROVIDER_EGRESS,
+      async complete(request, permit) {
+        await permit.commit();
+        const revised = request.messages.at(-1)?.content === "Check the answer";
+        return {
+          content: revised ? "approved revision" : "draft",
+          usage: { inputTokens: 1, outputTokens: 1 },
+        };
+      },
+    });
+    const input = loopStartInput("review", { prompt: "hello", strategyId: strategy.id });
+    const run = await loops.start(input);
+    await vi.waitFor(() => expect(loops.get(run.id)?.output).toBe("approved revision"));
+    expect(privilegedFactory).not.toHaveBeenCalled();
+    await registration.dispose();
+    await expect(loops.start(input)).rejects.toThrow(/strategy .* unavailable/);
+  });
+
+  it("only enables a trusted execution strategy for its profile and workspace", async () => {
+    const { models, executions, tools } = createSecurityRuntime();
+    const sandbox = { run: vi.fn() };
+    const loops = new LoopManager(models, executions, tools, {
+      strategies: [codeAct(sandbox)],
+    });
+    await expect(loops.start(loopStartInput("no-profile", { prompt: "run" })))
+      .rejects.toThrow(/matching persona/);
+    expect(() => codeAct(sandbox).create({
+      profileStrategy: "code-act", workspaceRoot: undefined,
+    })).toThrow(/session workspace/);
+    expect(sandbox.run).not.toHaveBeenCalled();
+  });
+
   it("rejects a loop without explicit execution security", async () => {
     const { loops } = createLoopRuntime();
 
@@ -269,6 +324,7 @@ describe("LoopManager", () => {
     const { interactions, loops, executeEcho } = createRuntime();
     const wrapper = vi.fn();
     loops.registerStrategy("test.hooks", {
+      ...react,
       id: "test.hooks.deny",
       async wrapToolCall(_turn, next) {
         wrapper();
@@ -330,6 +386,7 @@ describe("LoopManager", () => {
 
     const live: string[] = [];
     loops.registerStrategy("test.hooks", {
+      ...react,
       id: "test.hooks.scan",
       async wrapModelCall(_turn, next) {
         await next().catch(() => undefined);
@@ -433,7 +490,6 @@ describe("LoopManager", () => {
       runtime.models,
       executions,
       runtime.tools,
-      runtime.costs,
     );
     const input = loopStartInput("cancel-during-security-bind", {
       prompt: "cancel during setup",
@@ -1212,10 +1268,12 @@ describe("LoopManager", () => {
       runtime.models,
       runtime.executions,
       runtime.tools,
-      runtime.costs,
-      () => false,
-      personas,
-      prompts,
+      {
+        canInvokeTools: () => false,
+        profiles: personas.profiles,
+        prompts,
+        strategies: [react],
+      },
     );
     const run = await loops.start(
       loopStartInput("memory-recall", {
@@ -1282,13 +1340,12 @@ describe("LoopManager", () => {
       runtime.models,
       runtime.executions,
       runtime.tools,
-      runtime.costs,
-      () => false,
-      personas,
-      undefined,
-      workspaces,
-      new SandboxFactory(),
-      [react, codeAct],
+      {
+        canInvokeTools: () => false,
+        profiles: personas.profiles,
+        workspaces,
+        strategies: [react, codeAct(new SandboxFactory())],
+      },
     );
     const run = await loops.start(
       loopStartInput("code-act-write", {

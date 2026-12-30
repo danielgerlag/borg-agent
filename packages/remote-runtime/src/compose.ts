@@ -1,3 +1,4 @@
+import { react } from "@borg/plugin-loop-strategies/service";
 import { CostLedger } from "@borg/plugin-usage/service";
 import { PersonaService } from "@borg/plugin-personas/service";
 import {
@@ -347,11 +348,11 @@ export async function composeRuntime(options: {
     executions,
     scanners,
     authorizer,
-    costs,
   });
+  models.subscribeUsage((event) => costs.record(event));
   const personas = new PersonaService(store);
   await personas.initialize();
-  const prompts = new PromptAssembler(personas);
+  const prompts = new PromptAssembler(personas.profiles);
   const workspaces = new WorkspaceService(options.workspaceRoot);
   tools.register(
     "borg.tools.echo",
@@ -436,11 +437,14 @@ export async function composeRuntime(options: {
     models,
     executions,
     tools,
-    costs,
-    () => true,
-    personas,
-    prompts,
-    workspaces,
+    {
+      canInvokeTools: () => true,
+      profiles: personas.profiles,
+      prompts,
+      workspaces,
+      strategies: [react],
+    },
   );
+  costs.subscribeRuns((event) => loops.reportUsage(event));
   return { loops, personas, workspaces };
 }

@@ -1,3 +1,5 @@
+import { hostCapabilities } from "../../host-services/src/capabilities";
+import { react } from "../../../plugins/loop-strategies/src";
 import {
   channelInboundMessage,
   defineCommand,
@@ -163,8 +165,8 @@ function createModelRuntime() {
     executions,
     scanners,
     authorizer,
-    costs,
   });
+  models.subscribeUsage((event) => costs.record(event));
   return { costs, executions, interactions, models, tools };
 }
 
@@ -248,7 +250,7 @@ function createSource(id: string, engine = "^0.1.0"): PluginSource {
 describe("PluginManager", () => {
   it("exposes only core services and reports incompatible capability versions at activation", async () => {
     const manager = new PluginManager(new CommandEventBus(), "0.1.0", {
-      costs: new CostLedger(),
+      capabilities: hostCapabilities({ costs: new CostLedger() }),
     });
     const manifest = {
       id: "test.capabilities",
@@ -275,6 +277,74 @@ describe("PluginManager", () => {
       }),
     })).rejects.toThrow(/borg.cost.*requested \^2.*1.0.0/);
     expect(manager.isActive(manifest.id)).toBe(false);
+  });
+
+  it("enforces read-only access and revokes cached host capabilities at deactivation", async () => {
+    const persistence = new PersistenceRegistry();
+    persistence.registerConfigStore("test.store", new MemoryConfigStore());
+    const personas = new PersonaService(new StoreFacade(persistence));
+    await personas.initialize();
+    const manager = new PluginManager(new CommandEventBus(), "0.1.0", {
+      capabilities: hostCapabilities({ personas }),
+    });
+    const manifest = {
+      id: "test.reader",
+      version: "0.1.0",
+      engines: { borg: "^0.1.0" },
+      main: "test.reader/main",
+      permissions: ["personas.read"],
+      contributes: {},
+    };
+    let read: (() => string) | undefined;
+    await manager.activate({
+      manifest,
+      loadMain: async () => definePlugin({
+        ...manifest,
+        activate(context) {
+          const service = context.capability("borg.personas", "^1");
+          read = () => service.getDefault().id;
+          expect(() => service.update("system/general", { name: "Edited" })).toThrow(/personas.write/);
+        },
+      }),
+    });
+    expect(read?.()).toBe("system/general");
+    await manager.deactivate(manifest.id);
+    expect(read).toThrow(/no longer active/);
+  });
+
+  it("aborts sandbox operations and releases host resources when activation fails", async () => {
+    let signal: AbortSignal | undefined;
+    const capabilities = hostCapabilities({
+      sandbox: {
+        async run(input) {
+          signal = input.signal;
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+    });
+    const release = vi.spyOn(capabilities, "release");
+    const manager = new PluginManager(new CommandEventBus(), "0.1.0", { capabilities });
+    const manifest = {
+      id: "test.failed",
+      version: "0.1.0",
+      engines: { borg: "^0.1.0" },
+      main: "test.failed/main",
+      permissions: ["sandbox.run"],
+      contributes: {},
+    };
+    await expect(manager.activate({
+      manifest,
+      loadMain: async () => definePlugin({
+        ...manifest,
+        async activate(context) {
+          await context.capability("borg.sandbox", "^1").run({ kind: "node", root: "/" });
+          expect(signal?.aborted).toBe(false);
+          throw new Error("activation stopped");
+        },
+      }),
+    })).rejects.toThrow(/activation stopped/);
+    expect(signal?.aborted).toBe(true);
+    expect(release).toHaveBeenCalledWith(manifest.id);
   });
 
   it("loads an in-process plugin and disposes its command", async () => {
@@ -1265,7 +1335,7 @@ describe("PluginManager", () => {
     const manager = new PluginManager(bus, "0.1.0", {
       models,
       executions,
-      personas,
+      profiles: personas.profiles,
     });
     await manager.activate({
       manifest,
@@ -1294,7 +1364,7 @@ describe("PluginManager", () => {
 
   it("does not start a loop after its owning command times out", async () => {
     const bus = new CommandEventBus();
-    const { costs, executions, models, tools } = createModelRuntime();
+    const { executions, models, tools } = createModelRuntime();
     const complete: LlmProviderContribution["complete"] = vi.fn(
       async (_request, permit) => {
         await permit.commit();
@@ -1310,7 +1380,7 @@ describe("PluginManager", () => {
       egress: TEST_PROVIDER_EGRESS,
       complete,
     });
-    const loops = new LoopManager(models, executions, tools, costs);
+    const loops = new LoopManager(models, executions, tools, { strategies: [react] });
     const startLater = defineCommand({
       id: "test.start-later",
       input: z.object({}).strict(),
@@ -1369,9 +1439,9 @@ describe("PluginManager", () => {
 
   it("detaches a started loop from its completed command context", async () => {
     const bus = new CommandEventBus();
-    const { costs, executions, models, tools } = createModelRuntime();
+    const { executions, models, tools } = createModelRuntime();
     const advertisedTools = vi.fn<(toolIds: readonly string[]) => void>();
-    const loops = new LoopManager(models, executions, tools, costs);
+    const loops = new LoopManager(models, executions, tools, { strategies: [react] });
     const http = new NetworkService({
       fetch: vi.fn(async () => new Response("ok")),
     });
@@ -1399,7 +1469,7 @@ describe("PluginManager", () => {
     } as const satisfies BorgPluginManifest;
     const manager = new PluginManager(bus, "0.1.0", {
       executions,
-      http,
+      capabilities: hostCapabilities({ http }),
       loops,
       models,
       tools,
@@ -1522,7 +1592,7 @@ describe("cost host API", () => {
       permissions: [],
       contributes: { commands: [denied.id] },
     } as const satisfies BorgPluginManifest;
-    const manager = new PluginManager(bus, "0.1.0", { costs });
+    const manager = new PluginManager(bus, "0.1.0", { capabilities: hostCapabilities({ costs }) });
     await manager.activate({
       manifest: readerManifest,
       loadMain: async () =>
@@ -1581,7 +1651,7 @@ describe("process and http host APIs", () => {
       permissions: ["subprocess:mcp", "network:dynamic"],
       contributes: {},
     } as const satisfies BorgPluginManifest;
-    const manager = new PluginManager(bus, "0.1.0", { processes, http });
+    const manager = new PluginManager(bus, "0.1.0", { capabilities: hostCapabilities({ processes, http }) });
 
     await expect(
       manager.activate({
@@ -1643,8 +1713,7 @@ describe("process and http host APIs", () => {
     });
     const manager = new PluginManager(new CommandEventBus(), "0.1.0", {
       persistence,
-      processes,
-      http,
+      capabilities: hostCapabilities({ processes, http }),
     });
     const manifest = {
       id: "test.bootstrap-host",
@@ -1690,7 +1759,7 @@ describe("process and http host APIs", () => {
         return new Response("ok");
       },
     });
-    const manager = new PluginManager(bus, "0.1.0", { processes, http });
+    const manager = new PluginManager(bus, "0.1.0", { capabilities: hostCapabilities({ processes, http }) });
     const children = new Map<string, PluginProcess>();
     const createHostSource = (id: string) => {
       const manifest = {
@@ -1782,7 +1851,7 @@ describe("tls host API", () => {
       permissions: ["network:tls"],
       contributes: {},
     } as const satisfies BorgPluginManifest;
-    const manager = new PluginManager(bus, "0.1.0", { tls });
+    const manager = new PluginManager(bus, "0.1.0", { capabilities: hostCapabilities({ tls }) });
 
     await expect(
       manager.activate({
@@ -1863,7 +1932,7 @@ describe("oauth host API", () => {
       permissions: ["oauth.connect"],
       contributes: {},
     } as const satisfies BorgPluginManifest;
-    const manager = new PluginManager(bus, "0.1.0", { oauth });
+    const manager = new PluginManager(bus, "0.1.0", { capabilities: hostCapabilities({ oauth }) });
 
     await expect(
       manager.activate({

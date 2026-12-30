@@ -1,5 +1,5 @@
 import { compactHistory, wrapCall } from "./loop-hooks";
-import type { HostLoopStrategy, HostServices } from "./host-services";
+import type { HostLoopStrategy, AgentProfiles } from "./host-services";
 import {
   loopEventSchema,
   loopRunSnapshotSchema,
@@ -9,7 +9,7 @@ import {
   type LoopRunSnapshot,
   type LoopStartInput,
 } from "@borg-agent/contracts";
-import type { Disposable, JsonValue, LoopStrategyContribution, ModelMessage } from "@borg-agent/plugin-sdk";
+import type { AgentProfile, Disposable, JsonValue, LoopStrategyContribution, ModelMessage } from "@borg-agent/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import {
   type ExecutionBinding,
@@ -45,8 +45,9 @@ interface LoopEventSubscription {
 }
 
 type ParsedLoopStartInput = ReturnType<typeof loopStartInputSchema.parse>;
-type ResolvedLoopStartInput = ParsedLoopStartInput & {
-  readonly strategy: HostLoopStrategy;
+type ResolvedLoopStartInput = Omit<ParsedLoopStartInput, "allowedTools"> & {
+  readonly strategy: LoopStrategyContribution;
+  readonly profile: AgentProfile | undefined;
   readonly allowedTools: readonly string[];
   readonly additionalAllowedTools?: readonly string[] | undefined;
   readonly systemPrompt?: string | undefined;
@@ -66,7 +67,17 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+export interface LoopManagerOptions {
+  readonly canInvokeTools?: (pluginId: string) => boolean;
+  readonly profiles?: AgentProfiles | undefined;
+  readonly prompts?: PromptAssembler;
+  readonly workspaces?: WorkspaceService;
+  /** First provider is the default when neither the run nor the profile selects one. */
+  readonly strategies?: readonly HostLoopStrategy[] | undefined;
+}
+
 export class LoopManager {
+  readonly #defaultStrategy: string | undefined;
   readonly #strategies = new Map<string, { strategy: HostLoopStrategy; signal?: AbortSignal }>();
   readonly #runs = new Map<string, LoopRun>();
   readonly #subscribers = new Map<
@@ -84,16 +95,10 @@ export class LoopManager {
     readonly models: ModelGateway,
     readonly executions: ExecutionSecurityService,
     readonly tools: ToolService,
-    readonly costs: HostServices["costs"],
-    readonly canInvokeTools: (pluginId: string) => boolean = (pluginId) =>
-      pluginId === "kernel.loop",
-    readonly personas?: HostServices["personas"],
-    readonly prompts?: PromptAssembler,
-    readonly workspaces?: WorkspaceService,
-    readonly sandboxes?: HostServices["sandbox"],
-    strategies: readonly HostLoopStrategy[] = [],
+    private readonly options: LoopManagerOptions = {},
   ) {
-    for (const strategy of strategies) {
+    this.#defaultStrategy = options.strategies?.[0]?.id;
+    for (const strategy of options.strategies ?? []) {
       if (this.#strategies.has(strategy.id)) throw new Error(`Duplicate strategy ${strategy.id}`);
       this.#strategies.set(strategy.id, { strategy });
     }
@@ -149,15 +154,17 @@ export class LoopManager {
   }
 
   registerStrategy(pluginId: string, contribution: LoopStrategyContribution): Disposable {
-    const { id, useTools, beforeModel, wrapModelCall, wrapToolCall, afterTurn, onCompact } = contribution;
+    const { id, decide, useTools, beforeModel, wrapModelCall, wrapToolCall, afterTurn, onCompact } = contribution;
     if (!id.startsWith(`${pluginId}.`) || !/^[a-z][a-z0-9.-]{1,159}$/.test(id)) {
       throw new Error(`Strategy id must be namespaced under ${pluginId}`);
     }
     if (this.#strategies.has(id)) throw new Error(`Duplicate strategy ${id}`);
     const controller = new AbortController();
-    // Copy only public hooks. Plugin objects cannot supply a host code parser.
+    // Never accept a provider factory or a system instruction from a plugin.
+    if (typeof decide !== "function") throw new Error("Loop strategy requires decide");
     const strategy: LoopStrategyContribution = {
       id,
+      decide,
       ...(useTools !== undefined && { useTools }),
       ...(beforeModel && { beforeModel }),
       ...(wrapModelCall && { wrapModelCall }),
@@ -179,28 +186,24 @@ export class LoopManager {
     candidate: LoopStartInput,
     ownerPluginId = "kernel.loop",
     ownerSignal?: AbortSignal,
-    toolInvocationAllowed = this.canInvokeTools(ownerPluginId),
+    toolInvocationAllowed = this.options.canInvokeTools?.(ownerPluginId) ?? ownerPluginId === "kernel.loop",
   ): Promise<LoopRunSnapshot> {
     ownerSignal?.throwIfAborted();
     const parsedInput = loopStartInputSchema.parse(candidate);
-    const persona = this.personas
+    const persona = this.options.profiles
       ? parsedInput.personaId
-        ? this.personas.get(parsedInput.personaId)
-        : this.personas.getDefault()
+        ? this.options.profiles.get(parsedInput.personaId)
+        : this.options.profiles.getDefault()
       : undefined;
-    if (this.personas && (!persona || persona.archived)) {
+    if (this.options.profiles && (!persona || persona.archived)) {
       throw new Error(`Persona ${parsedInput.personaId} is unavailable`);
     }
     if (persona && parsedInput.strategyId && parsedInput.strategyId !== persona.loopStrategy) {
       throw new Error("The selected persona fixes the loop strategy");
     }
-    const strategyId = parsedInput.strategyId ?? persona?.loopStrategy ?? "react";
-    const entry = this.#strategies.get(strategyId);
-    const strategy = entry?.strategy ?? (strategyId === "react" ? { id: strategyId } : undefined);
-    if (!strategy) throw new Error(`Loop strategy ${strategyId} is unavailable`);
-    if (strategy.parseCode && persona?.loopStrategy !== strategyId) {
-      throw new Error("Code execution requires a matching persona");
-    }
+    const strategyId = parsedInput.strategyId ?? persona?.loopStrategy ?? this.#defaultStrategy;
+    const entry = strategyId ? this.#strategies.get(strategyId) : undefined;
+    if (strategyId && !entry) throw new Error(`Loop strategy ${strategyId} is unavailable`);
     if (entry?.signal) {
       ownerSignal = ownerSignal ? AbortSignal.any([ownerSignal, entry.signal]) : entry.signal;
     }
@@ -226,16 +229,21 @@ export class LoopManager {
         ? preferredModel.slice(separator + 1)
         : preferredModel;
     const sessionId = parsedInput.sessionId;
-    const workspaces = this.workspaces;
+    const workspaces = this.options.workspaces;
     const workspace = sessionId
       ? workspaces?.get(ownerPluginId, sessionId)
       : undefined;
     if (sessionId && !workspace) {
       throw new Error(`Workspace for session ${sessionId} is unavailable`);
     }
+    const provider = entry?.strategy;
+    const strategy: LoopStrategyContribution & { instruction?: string } =
+      provider && "create" in provider
+        ? provider.create({ profileStrategy: persona?.loopStrategy, workspaceRoot: workspace?.rootPath })
+        : provider ?? { id: "single", decide: () => "finish" };
     const assembled =
-      persona && this.prompts
-        ? await this.prompts.assemble({
+      persona && this.options.prompts
+        ? await this.options.prompts.assemble({
             personaId: persona.id,
             sessionId,
             feature: ownerPluginId,
@@ -258,6 +266,7 @@ export class LoopManager {
     const input: ResolvedLoopStartInput = {
       ...parsedInput,
       strategy,
+      profile: persona,
       personaId: persona?.id ?? parsedInput.personaId,
       providerId:
         parsedInput.providerId ??
@@ -503,11 +512,9 @@ export class LoopManager {
       const executionSummary = await execution.summary();
       run.controller.signal.throwIfAborted();
       const workspace = input.sessionId
-        ? this.workspaces?.get(run.ownerPluginId, input.sessionId)
+        ? this.options.workspaces?.get(run.ownerPluginId, input.sessionId)
         : undefined;
-      const persona = input.personaId
-        ? this.personas?.get(input.personaId)
-        : undefined;
+      const persona = input.profile;
       run.toolPolicy = this.tools.registerRunPolicy(
         run.snapshot.id,
         run.ownerPluginId,
@@ -524,8 +531,6 @@ export class LoopManager {
       run.controller.signal.throwIfAborted();
       await this.tools.prepareRun(run.snapshot.id);
       const { strategy, maxTurns = 8 } = input;
-      if (strategy.parseCode && !workspace) throw new Error("CodeAct requires a session workspace");
-      if (strategy.parseCode && !this.sandboxes) throw new Error("Sandbox factory is unavailable");
       const prompt = messages.at(-1)!;
       for (let turn = 0; turn < maxTurns; turn += 1) {
         run.controller.signal.throwIfAborted();
@@ -558,7 +563,7 @@ export class LoopManager {
               providerId,
               modelId,
               messages: hint ? [...messages, { role: "user", content: hint }] : messages,
-              tools: strategy.useTools !== false && run.toolInvocationAllowed
+              tools: strategy.useTools && run.toolInvocationAllowed
                 ? this.tools.listDefinitions(
                     input.allowedTools,
                     input.additionalAllowedTools,
@@ -603,6 +608,9 @@ export class LoopManager {
         }
         providerId = completion.providerId;
         modelId = completion.modelId;
+        if (providerId !== run.snapshot.providerId || modelId !== run.snapshot.modelId) {
+          this.#update(run, { providerId, modelId });
+        }
         await this.#waitAtSafePoint(run);
         if (completion.content && !streamed) {
           this.#emit({
@@ -617,24 +625,23 @@ export class LoopManager {
           providerId,
           modelId,
         });
-        this.#refreshUsage(run, completion.providerId, completion.modelId);
 
-        const fence = strategy.parseCode?.(completion.content ?? "");
-        if (fence && this.sandboxes && workspace) {
-          const result = await this.sandboxes.run({
-            kind: fence.language === "python" ? "uv" : "node",
-            root: workspace.rootPath,
-            source: fence.source,
-            signal: context.signal,
-          });
-          messages.push(
-            { role: "assistant", content: completion.content ?? "" },
-            { role: "user", content: `Sandbox exit ${result.exitCode}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}` },
-          );
+        const decision = await strategy.decide(context, Object.freeze({
+          content: completion.content,
+          toolCallCount: completion.toolCalls?.length ?? 0,
+        }));
+        await this.#waitAtSafePoint(run);
+        if (decision === "finish") {
+          if (completion.content === undefined) throw new Error("Model returned no final answer");
           await strategy.afterTurn?.(context);
-          continue;
+          run.controller.signal.throwIfAborted();
+          await this.#closeOwnedExecution(run, "completed");
+          this.#update(run, { status: "completed", output: completion.content });
+          this.#emit({ type: "final", runId: run.snapshot.id, output: completion.content });
+          return;
         }
-        if (completion.toolCalls?.length) {
+        if (decision === "tools") {
+          if (!completion.toolCalls?.length) throw new Error("No tool calls to dispatch");
           messages.push({
             role: "assistant",
             content: completion.content ?? "",
@@ -642,7 +649,7 @@ export class LoopManager {
           });
           for (const toolCall of completion.toolCalls) {
             await this.#waitAtSafePoint(run);
-            if (strategy.useTools === false || !run.toolInvocationAllowed) {
+            if (!strategy.useTools || !run.toolInvocationAllowed) {
               throw new ToolInvocationError(
                 "forbidden",
                 `Plugin ${run.ownerPluginId} cannot invoke tools from a loop`,
@@ -712,30 +719,17 @@ export class LoopManager {
               output,
             });
           }
-          await strategy.afterTurn?.(context);
-          continue;
+        } else {
+          if (typeof decision?.observation !== "string") throw new Error("Invalid loop decision");
+          messages.push(
+            { role: "assistant", content: completion.content ?? "" },
+            { role: "user", content: decision.observation },
+          );
         }
-
-        if (completion.content !== undefined) {
-          await strategy.afterTurn?.(context);
-          run.controller.signal.throwIfAborted();
-          await this.#closeOwnedExecution(run, "completed");
-          this.#update(run, {
-            status: "completed",
-            output: completion.content,
-          });
-          this.#emit({
-            type: "final",
-            runId: run.snapshot.id,
-            output: completion.content,
-          });
-          return;
-        }
-        throw new Error("Model returned neither content nor tool calls");
+        await strategy.afterTurn?.(context);
       }
       throw new Error(`${strategy.id} loop exceeded its ${maxTurns}-turn budget`);
     } catch (error) {
-      this.#refreshUsage(run, providerId, modelId);
       if (run.controller.signal.aborted) {
         if (run.snapshot.status !== "cancelled") {
           this.#update(run, { status: "cancelled", error: "Cancelled" });
@@ -782,62 +776,17 @@ export class LoopManager {
     });
   }
 
-  #refreshUsage(
-    run: LoopRun,
-    providerId?: string,
-    modelId?: string,
-  ): void {
-    if (!this.costs) return;
-    const totals = this.costs.totalForRun(run.snapshot.id);
-    const records = this.costs.list(run.snapshot.id);
-    if (records.length === 0) {
-      return;
-    }
-    const latest = records.at(-1);
-    const resolvedProviderId = providerId ?? latest?.providerId;
-    const resolvedModelId = modelId ?? latest?.modelId;
-    if (
-      run.snapshot.inputTokens === totals.inputTokens &&
-      run.snapshot.outputTokens === totals.outputTokens &&
-      run.snapshot.cachedInputTokens === totals.cachedInputTokens &&
-      run.snapshot.cacheWriteTokens === totals.cacheWriteTokens &&
-      JSON.stringify(run.snapshot.costsByCurrency) ===
-        JSON.stringify(totals.amountsByCurrency) &&
-      run.snapshot.providerId === resolvedProviderId &&
-      run.snapshot.modelId === resolvedModelId
-    ) {
-      return;
-    }
-    const usagePatch = {
-      providerId: resolvedProviderId,
-      modelId: resolvedModelId,
-      inputTokens: totals.inputTokens,
-      outputTokens: totals.outputTokens,
-      cachedInputTokens: totals.cachedInputTokens,
-      cacheWriteTokens: totals.cacheWriteTokens,
-      costsByCurrency: totals.amountsByCurrency,
-    };
-    if (["completed", "failed", "cancelled"].includes(run.snapshot.status)) {
-      run.snapshot = Object.freeze(
-        loopRunSnapshotSchema.parse({
-          ...run.snapshot,
-          ...usagePatch,
-          updatedAt: new Date().toISOString(),
-        }),
-      );
-      this.#publish(run.snapshot);
-    } else {
-      this.#update(run, usagePatch);
-    }
-    this.#emit({
-      type: "usage",
-      runId: run.snapshot.id,
-      inputTokens: totals.inputTokens,
-      outputTokens: totals.outputTokens,
-      cachedInputTokens: totals.cachedInputTokens,
-      cacheWriteTokens: totals.cacheWriteTokens,
-      costsByCurrency: totals.amountsByCurrency,
-    });
+  /** Apply a host projection, including late usage for terminal runs. */
+  reportUsage(event: Omit<Extract<LoopEvent, { type: "usage" }>, "timestamp" | "type">): void {
+    const { runId, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, costsByCurrency } = event;
+    const run = this.#runs.get(runId);
+    if (!run) return;
+    const patch = { inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, costsByCurrency };
+    run.snapshot = Object.freeze(loopRunSnapshotSchema.parse({
+      ...run.snapshot, ...patch, updatedAt: new Date().toISOString(),
+    }));
+    this.#publish(run.snapshot);
+    this.#emit({ type: "usage", runId, ...patch });
   }
 
   #belongsToActiveTool(

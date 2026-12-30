@@ -41,7 +41,7 @@ export {
   type InteractionWait,
   type SafetyInteractionRequest,
 } from "./interaction-service";
-export { LoopManager } from "./loop-manager";
+export { LoopManager, type LoopManagerOptions } from "./loop-manager";
 export { MemoryFacade } from "./memory-facade";
 export {
   DurableModelCallJournal,
@@ -125,4 +125,5 @@ export type {
   WorkspaceImportResult,
   WorkspacePreview,
 } from "@borg-agent/contracts";
-export type { HostLoopStrategy, HostModules, HostServiceContext, HostServices, UsageSink } from "./host-services";
+export type { AgentProfiles, CapabilityProvider, CapabilityScope, HostCapabilities, HostLoopStrategy, HostModules, HostServiceContext } from "./host-services";
+export type { AgentProfile } from "@borg-agent/plugin-sdk";

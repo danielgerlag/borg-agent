@@ -45,7 +45,7 @@ import {
 } from "../src/contract.js";
 
 let dataDirectory: string | undefined;
-let kernel: Kernel | undefined;
+let kernel: Awaited<ReturnType<typeof startPrintBench>> | undefined;
 let fetchDouble: ReturnType<typeof installDesignerFetch> | undefined;
 
 beforeEach(() => {
@@ -237,13 +237,13 @@ describe("print bench", () => {
     dataDirectory = await mkdtemp(join(tmpdir(), "print-bench-"));
     kernel = await startPrintBench(dataDirectory);
     await connectDesigner(kernel);
-    await kernel.personas?.update(designerPersonaId, {
+    await kernel.personas.update(designerPersonaId, {
       instructions: "old designer instructions",
       allowedTools: [addToolId, transformToolId],
     });
     await kernel.stop();
     kernel = await startPrintBench(dataDirectory);
-    const designer = kernel.personas?.get(designerPersonaId);
+    const designer = kernel.personas.get(designerPersonaId);
     expect(designer?.instructions).toContain("example.print-bench.translate");
     expect(designer?.allowedTools).toContain(translateToolId);
     expect(designer?.preferredModels).toEqual([designerModelPreference]);
@@ -279,13 +279,13 @@ describe("print bench", () => {
   it("uses the model already chosen for the assistant", async () => {
     dataDirectory = await mkdtemp(join(tmpdir(), "print-bench-"));
     kernel = await startPrintBench(dataDirectory);
-    await kernel.personas?.update("system/general", {
+    await kernel.personas.update("system/general", {
       preferredModels: [designerModelPreference],
     });
     await kernel.stop();
     kernel = await startPrintBench(dataDirectory);
-    expect(kernel.personas?.getDefault().id).toBe("system/general");
-    expect(kernel.personas?.get(designerPersonaId)?.preferredModels).toEqual([
+    expect(kernel.personas.getDefault().id).toBe("system/general");
+    expect(kernel.personas.get(designerPersonaId)?.preferredModels).toEqual([
       designerModelPreference,
     ]);
     const opened = await kernel.bus.invoke(printBenchSnapshot, {});

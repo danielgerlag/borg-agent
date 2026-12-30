@@ -74,7 +74,7 @@ export declare class CommandEventBus {
 }
 
 // dist/create-kernel.d.ts
-import type { HostServiceContext, HostModules, HostServices } from "./host-services";
+import type { HostServiceContext, HostModules, AgentProfiles } from "./host-services";
 import { CommandEventBus } from "./command-event-bus";
 import { type Distribution } from "./distribution";
 import { InteractionService } from "./interaction-service";
@@ -119,10 +119,9 @@ export interface Kernel {
     readonly notifications: NotificationService;
     readonly interactions: InteractionService;
     readonly loops: LoopManager;
-    readonly personas: HostServices["personas"];
+    readonly profiles: AgentProfiles | undefined;
     readonly skills: SkillService;
     readonly models: ModelGateway;
-    readonly costs: HostServices["costs"];
     readonly workspaces: WorkspaceService;
     /**
      * Activates the config store, secret store, then every other plugin. Throws on bootstrap failure; services stay usable.
@@ -244,8 +243,8 @@ export declare class ExecutionSecurityService {
 }
 
 // dist/host-services.d.ts
-import type { CostSummary, UsageRecord } from "@borg-agent/contracts";
-import type { LoopStrategyContribution, PluginCapabilities, PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
+import type { ModelGateway } from "./model-gateway";
+import type { LoopStrategyContribution, PluginCapabilities, AgentProfile, Disposable } from "@borg-agent/plugin-sdk";
 import type { ClassificationService } from "./classification-service";
 import type { CommandEventBus } from "./command-event-bus";
 import type { LoopManager } from "./loop-manager";
@@ -255,39 +254,30 @@ import type { ScannerRegistry } from "./scanner-registry";
 import type { SkillService } from "./skill-service";
 import type { TrustAuthorizer } from "./trust-authorizer";
 import type { WorkspaceService } from "./workspace-service";
-type Owned<T> = {
-    [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (owner: string, ...args: A) => R : never;
-};
-type Broker<K extends keyof PluginCapabilities> = Owned<PluginCapabilities[K]> & {
-    abortOwned(owner: string): void | Promise<void>;
-};
-type Graphs = PluginCapabilities["graphs"];
-export interface UsageSink extends PluginCost {
-    record(usage: UsageRecord): unknown;
-    list(runId: string): readonly UsageRecord[];
-    totalForRun(runId: string): CostSummary;
+/** Trusted host adapters use this scope to bind an API to one plugin lifetime. */
+export interface CapabilityScope {
+    readonly pluginId: string;
+    readonly signal: AbortSignal;
+    assertPermission(permission: string): void;
+    assertContribution(kind: string): void;
+    track<T extends Disposable>(resource: T): T;
+    trackOperation<T>(operation: Promise<T>): Promise<T>;
+    stage(factory: () => Disposable): Disposable;
+    outsideCommand<T>(operation: () => T): T;
+    currentCommand(): {
+        readonly signal: AbortSignal;
+        readonly active: boolean;
+        readonly commandId: string;
+    } | undefined;
 }
-export interface HostServices {
-    readonly personas?: PluginPersonas & {
-        initialize(): Promise<void>;
-    };
-    readonly costs?: UsageSink;
-    readonly graphContributions?: Owned<Pick<Graphs, "registerStep" | "registerTrigger">> & Pick<Graphs, "listSteps" | "listTriggers"> & {
-        removePlugin(id: string): void;
-    };
-    readonly scheduler?: Owned<PluginCapabilities["scheduler"]> & {
-        cancelOwned(id: string): void;
-    };
-    readonly processes?: Broker<"process">;
-    readonly sandbox?: PluginCapabilities["sandbox"];
-    readonly channels?: Owned<PluginCapabilities["channels"]> & {
-        removePlugin(id: string): void;
-    };
-    readonly http?: Broker<"http">;
-    readonly webSockets?: Broker<"webSockets">;
-    readonly tls?: Broker<"tls">;
-    readonly oauth?: Broker<"oauth">;
-    readonly a2a?: PluginCapabilities["a2a"];
+export type HostCapabilities = Partial<Pick<PluginCapabilities, "cost" | "personas" | "graphs" | "channels" | "a2a" | "scheduler" | "process" | "sandbox" | "http" | "webSockets" | "tls" | "oauth">>;
+export interface CapabilityProvider {
+    bind(scope: CapabilityScope): HostCapabilities;
+    release?(pluginId: string): void | Promise<void>;
+}
+export interface AgentProfiles {
+    get(id: string): AgentProfile | undefined;
+    getDefault(): AgentProfile;
 }
 export interface HostServiceContext {
     readonly bus: Pick<CommandEventBus, "emitKernel">;
@@ -304,25 +294,29 @@ export interface HostServiceContext {
     readonly openExternal: ((url: string) => Promise<void>) | undefined;
     readonly logError: (message: string, error: unknown) => void;
 }
-/** Only trusted hosts can interpret model output as executable code. */
-export interface HostLoopStrategy extends LoopStrategyContribution {
-    readonly instruction?: string;
-    parseCode?(content: string): {
-        language: "javascript" | "python";
-        source: string;
-    } | undefined;
-}
+/** Only a host-installed provider receives trusted run resources. */
+export type HostLoopStrategy = LoopStrategyContribution | {
+    readonly id: string;
+    create(run: {
+        readonly profileStrategy: string | undefined;
+        readonly workspaceRoot: string | undefined;
+    }): LoopStrategyContribution & {
+        readonly instruction?: string;
+    };
+};
 export interface HostModules {
     readonly strategies?: readonly HostLoopStrategy[];
-    readonly services: HostServices;
+    readonly profiles?: AgentProfiles;
+    readonly capabilities?: CapabilityProvider;
+    /** Called after the config store starts and before ordinary plugins can activate. */
+    initialize?(): Promise<void>;
     /** Connect modules which need the loop runner before activating plugins. */
-    connect?(loops: Pick<LoopManager, "start" | "get" | "cancel">): Pick<HostServices, "a2a">;
+    connect?(loops: Pick<LoopManager, "start" | "get" | "cancel" | "reportUsage">, models: Pick<ModelGateway, "subscribeUsage">): void;
     start?(plugins: Pick<PluginManager, "isActive">): Promise<void>;
     /** Stop producers before draining runs, then close the remaining resources. */
     readonly beforeLoopShutdown?: readonly (() => unknown)[];
     readonly afterLoopShutdown?: readonly (() => unknown)[];
 }
-export {};
 
 // dist/index.d.ts
 export { KERNEL_API_VERSION, KERNEL_VERSION, createKernel, } from "./create-kernel";
@@ -336,7 +330,7 @@ export type { CostSummary } from "@borg-agent/contracts";
 export { satisfiesBorgEngine } from "./engine-range";
 export { CommandInvocationError, PluginLoadError } from "./errors";
 export { InteractionCancelledError, InteractionService, InteractionTimedOutError, type InteractionWait, type SafetyInteractionRequest, } from "./interaction-service";
-export { LoopManager } from "./loop-manager";
+export { LoopManager, type LoopManagerOptions } from "./loop-manager";
 export { MemoryFacade } from "./memory-facade";
 export { DurableModelCallJournal, IndeterminateModelCallError, ModelGateway, ModelInputDeniedError, ModelOperationConflictError, ModelOutputDeniedError, ModelProviderFailedError, type ModelGatewayOptions, type ModelGatewayPrincipal, type ModelGatewayObserver, type ProviderDispatchPermit, } from "./model-gateway";
 export { SkillService } from "./skill-service";
@@ -352,7 +346,8 @@ export { ApprovalGrantStore, type ApprovalDuration, type ApprovalGrantKey, } fro
 export { TrustAuthorizer, type AuthorizationRequest, type AuthorizationResult, type ClassificationCommitment, } from "./trust-authorizer";
 export { WorkspaceService, type WorkspaceFile, type WorkspaceHandle, } from "./workspace-service";
 export type { WorkspaceImportResult, WorkspacePreview, } from "@borg-agent/contracts";
-export type { HostLoopStrategy, HostModules, HostServiceContext, HostServices, UsageSink } from "./host-services";
+export type { AgentProfiles, CapabilityProvider, CapabilityScope, HostCapabilities, HostLoopStrategy, HostModules, HostServiceContext } from "./host-services";
+export type { AgentProfile } from "@borg-agent/plugin-sdk";
 
 // dist/interaction-service.d.ts
 import { type FeedbackAnswer, type InteractionResponse, type PendingInteraction } from "@borg-agent/contracts";
@@ -403,7 +398,7 @@ export declare function validateAgainstJsonSchema(schema: unknown, value: unknow
 };
 
 // dist/loop-manager.d.ts
-import type { HostLoopStrategy, HostServices } from "./host-services";
+import type { HostLoopStrategy, AgentProfiles } from "./host-services";
 import { type LoopEvent, type LoopRunSnapshot, type LoopStartInput } from "@borg-agent/contracts";
 import type { Disposable, LoopStrategyContribution } from "@borg-agent/plugin-sdk";
 import { ExecutionSecurityService } from "./execution-security";
@@ -411,18 +406,21 @@ import { ModelGateway } from "./model-gateway";
 import type { PromptAssembler } from "./prompt-assembler";
 import { ToolService } from "./tool-service";
 import type { WorkspaceService } from "./workspace-service";
+export interface LoopManagerOptions {
+    readonly canInvokeTools?: (pluginId: string) => boolean;
+    readonly profiles?: AgentProfiles | undefined;
+    readonly prompts?: PromptAssembler;
+    readonly workspaces?: WorkspaceService;
+    /** First provider is the default when neither the run nor the profile selects one. */
+    readonly strategies?: readonly HostLoopStrategy[] | undefined;
+}
 export declare class LoopManager {
     #private;
     readonly models: ModelGateway;
     readonly executions: ExecutionSecurityService;
     readonly tools: ToolService;
-    readonly costs: HostServices["costs"];
-    readonly canInvokeTools: (pluginId: string) => boolean;
-    readonly personas?: HostServices["personas"];
-    readonly prompts?: PromptAssembler | undefined;
-    readonly workspaces?: WorkspaceService | undefined;
-    readonly sandboxes?: HostServices["sandbox"];
-    constructor(models: ModelGateway, executions: ExecutionSecurityService, tools: ToolService, costs: HostServices["costs"], canInvokeTools?: (pluginId: string) => boolean, personas?: HostServices["personas"], prompts?: PromptAssembler | undefined, workspaces?: WorkspaceService | undefined, sandboxes?: HostServices["sandbox"], strategies?: readonly HostLoopStrategy[]);
+    private readonly options;
+    constructor(models: ModelGateway, executions: ExecutionSecurityService, tools: ToolService, options?: LoopManagerOptions);
     registerStrategy(pluginId: string, contribution: LoopStrategyContribution): Disposable;
     start(candidate: LoopStartInput, ownerPluginId?: string, ownerSignal?: AbortSignal, toolInvocationAllowed?: boolean): Promise<LoopRunSnapshot>;
     get(runId: string, requesterPluginId?: string): LoopRunSnapshot | undefined;
@@ -435,6 +433,10 @@ export declare class LoopManager {
     shutdown(): void;
     subscribe(subscriber: (snapshot: LoopRunSnapshot) => void | Promise<void>): Disposable;
     subscribeRun(runId: string, requesterPluginId: string, subscriber: (event: LoopEvent) => void | Promise<void>): Disposable;
+    /** Apply a host projection, including late usage for terminal runs. */
+    reportUsage(event: Omit<Extract<LoopEvent, {
+        type: "usage";
+    }>, "timestamp" | "type">): void;
 }
 
 // dist/memory-facade.d.ts
@@ -449,9 +451,8 @@ export declare class MemoryFacade {
 }
 
 // dist/model-gateway.d.ts
-import type { HostServices } from "./host-services";
-import { modelOperationKeySchema, providerEgressSchema, type ChannelCapacity, type DataClassification, type ExecutionId, type ExecutionObservationInput, type ExecutionSecuritySummary, type ModelOperationKey, type Persona, type ProviderEgress, type ReleasedModelCompletion } from "@borg-agent/contracts";
-import { z, type Disposable, type LlmProviderContribution } from "@borg-agent/plugin-sdk";
+import { modelOperationKeySchema, providerEgressSchema, type ChannelCapacity, type DataClassification, type ExecutionId, type ExecutionObservationInput, type ExecutionSecuritySummary, type ModelOperationKey, type UsageRecord, type ProviderEgress, type ReleasedModelCompletion } from "@borg-agent/contracts";
+import { z, type AgentProfile, type Disposable, type LlmProviderContribution } from "@borg-agent/plugin-sdk";
 import { StoreFacade } from "./persistence";
 export { modelOperationKeySchema, providerEgressSchema, type ProviderEgress, };
 export type { LlmProviderContribution, ProviderDispatchPermit, } from "@borg-agent/plugin-sdk";
@@ -754,7 +755,6 @@ export interface ModelGatewayDependencies {
     readonly executions: ModelGatewayExecutionPort;
     readonly scanners: ModelGatewayScannerPort;
     readonly authorizer: ModelGatewayAuthorizerPort;
-    readonly costs: HostServices["costs"];
     readonly options?: ModelGatewayOptions;
 }
 export interface ModelGatewayPrincipal {
@@ -790,6 +790,8 @@ export declare class ModelGateway {
     #private;
     readonly dependencies: ModelGatewayDependencies;
     constructor(dependencies: ModelGatewayDependencies);
+    /** Only live dispatches emit usage, including billable partial results. */
+    subscribeUsage(listener: (usage: UsageRecord) => void): Disposable;
     registerProvider(ownerPluginIdCandidate: unknown, candidate: unknown, options?: ProviderRegistrationOptions): Disposable;
     removePlugin(ownerPluginId: string): void;
     listModels(): readonly {
@@ -802,7 +804,7 @@ export declare class ModelGateway {
         readonly providerId: string;
         readonly modelId: string;
     } | undefined;
-    resolveAuxiliaryTarget(persona: Persona | undefined): {
+    resolveAuxiliaryTarget(persona: AgentProfile | undefined): {
         readonly providerId: string;
         readonly modelId: string;
     } | undefined;
@@ -889,7 +891,7 @@ export declare const pluginEnablementSchema: z.ZodObject<{
 }, z.core.$strict>;
 
 // dist/plugin-manager.d.ts
-import type { HostServices } from "./host-services";
+import type { AgentProfiles, CapabilityProvider } from "./host-services";
 import { type ExecutionResultFlow, type ExecutionSubject } from "@borg-agent/contracts";
 import { type Disposable, type PluginContributionDeclaration, type PluginDefinition } from "@borg-agent/plugin-sdk";
 import { CommandEventBus } from "./command-event-bus";
@@ -933,7 +935,9 @@ export interface ActivePluginMetadata {
     readonly permissions: readonly string[];
     readonly contributes: PluginContributionDeclaration;
 }
-export interface PluginManagerOptions extends HostServices {
+export interface PluginManagerOptions {
+    readonly capabilities?: CapabilityProvider | undefined;
+    readonly profiles?: AgentProfiles | undefined;
     readonly shutdownTimeoutMs?: number;
     readonly config?: ConfigFacade;
     readonly store?: StoreFacade;
@@ -982,7 +986,7 @@ export declare class PluginManager {
 export {};
 
 // dist/prompt-assembler.d.ts
-import type { HostServices } from "./host-services";
+import type { AgentProfiles } from "./host-services";
 import type { WorkspaceFile, WorkspacePreview } from "@borg-agent/contracts";
 import type { Disposable, PromptSlotContribution } from "@borg-agent/plugin-sdk";
 import type { MemoryFacade } from "./memory-facade";
@@ -1007,10 +1011,10 @@ export interface AssembledPrompt {
 }
 export declare class PromptAssembler {
     #private;
-    readonly personas: HostServices["personas"];
+    readonly profiles: AgentProfiles | undefined;
     readonly memory?: MemoryFacade | undefined;
     readonly skills?: SkillService | undefined;
-    constructor(personas: HostServices["personas"], memory?: MemoryFacade | undefined, skills?: SkillService | undefined);
+    constructor(profiles: AgentProfiles | undefined, memory?: MemoryFacade | undefined, skills?: SkillService | undefined);
     registerSlot(slot: PromptSlot): Disposable;
     removePlugin(pluginId: string): void;
     assemble(context: PromptAssemblyContext): Promise<AssembledPrompt>;
@@ -1078,8 +1082,8 @@ export declare class SkillService {
 }
 
 // dist/tool-service.d.ts
-import { type Disposable, type ExecutionId, type JsonValue, type ToolContribution, type ToolProviderContribution } from "@borg-agent/plugin-sdk";
-import { type ChannelCapacity, type DataClassification, type OutputProvenance, type Persona } from "@borg-agent/contracts";
+import { type AgentProfile, type Disposable, type ExecutionId, type JsonValue, type ToolContribution, type ToolProviderContribution } from "@borg-agent/plugin-sdk";
+import { type ChannelCapacity, type DataClassification, type OutputProvenance } from "@borg-agent/contracts";
 import type { ClassificationService } from "./classification-service";
 import type { ExecutionSecurityService } from "./execution-security";
 import { InteractionService } from "./interaction-service";
@@ -1123,7 +1127,7 @@ export interface RegisterRunPolicyContext {
     readonly sessionId?: string | undefined;
     readonly workspaceRoot?: string | undefined;
     readonly additionalAllowedTools?: readonly string[] | undefined;
-    readonly persona?: Persona | undefined;
+    readonly persona?: AgentProfile | undefined;
     readonly personaId?: string | undefined;
 }
 export declare class ToolService {

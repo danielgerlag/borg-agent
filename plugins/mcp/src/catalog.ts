@@ -133,9 +133,8 @@ export class McpCatalogManager {
   }
 
   async prepare(scope: ToolProviderScope): Promise<PreparedToolCatalog> {
-    const persona =
-      scope.persona ??
-      (scope.personaId ? this.#context.capability("borg.personas", "^1").get(scope.personaId) : undefined);
+    const id = scope.persona?.id ?? scope.personaId;
+    const persona = id ? this.#context.capability("borg.personas", "^1").get(id) : undefined;
     const catalog = new McpPreparedCatalog(
       this.#context,
       scope,

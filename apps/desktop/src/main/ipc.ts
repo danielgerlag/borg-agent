@@ -1,8 +1,8 @@
+import type { PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
 import {
   CommandInvocationError,
   type CommandEventBus,
   type ConfigFacade,
-  type HostServices,
   type InteractionService,
   type LoopManager,
   type ModelGateway,
@@ -470,10 +470,10 @@ export interface IpcBridgeOptions {
   readonly notifications: NotificationService;
   readonly interactions: InteractionService;
   readonly loops: LoopManager;
-  readonly personas: NonNullable<HostServices["personas"]>;
+  readonly personas: PluginPersonas;
   readonly skills: SkillService;
   readonly models: ModelGateway;
-  readonly costs: NonNullable<HostServices["costs"]>;
+  readonly costs: PluginCost;
   readonly workspaces: WorkspaceService;
   readonly kernelVersion: string;
   readonly startedAt: string;

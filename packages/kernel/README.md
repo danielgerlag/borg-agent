@@ -30,15 +30,17 @@ interface KernelHost {
 interface Kernel {
   version: string;
   bus; plugins; config; secrets; notifications; interactions;
-  loops; personas?; models; costs?; workspaces;
+  loops; profiles; models; workspaces;
   start(): Promise<void>; // config store, then secret store, then every other plugin
   stop(): Promise<void>;  // deactivate plugins and shut services down; safe to call twice
 }
 ```
 
-A headless kernel can run model and tool loops without optional services. The desktop app opts into the private workspace factory `desktopModules` from `@borg/host-services`. Embedders can supply their own subset. For example, `modules: () => ({ services: { sandbox: mySandbox } })` installs only a sandbox provider. Plugins still need the relevant permissions and use versioned capability lookup. A request for an uninstalled service fails with `CapabilityError` and code `unavailable`.
+A headless kernel can run loops without optional services. The desktop app uses `createDesktopKernel` from the private workspace package `@borg/host-services`. It adds persona management and cost queries for desktop IPC. The kernel sees only the optional read-only `profiles` interface and emits usage events through `models.subscribeUsage`.
 
-The factory runs once per kernel. Use `connect` for a service needing the loop runner and `start` for configuration that depends on active plugins. Register independent cleanup callbacks in `beforeLoopShutdown` and `afterLoopShutdown`. They run in order even if a previous callback fails or bootstrap never completed.
+A host can install a subset of providers. In this workspace, `modules: () => ({ capabilities: hostCapabilities({ sandbox: mySandbox }) })` installs only a sandbox provider. For a custom adapter, implement `CapabilityProvider.bind(scope)`. Check each method's permission through `scope.assertPermission`, use the supplied plugin ID for ownership and cancel work on `scope.signal`. The kernel checks permissions and versions at lookup. Missing services raise `CapabilityError` with code `unavailable`. The host can release resources by plugin ID on activation failure or deactivation.
+
+The modules factory runs once per kernel. Use `connect` for subscriptions, `initialize` once the config store is ready and `start` for configuration that depends on active plugins. Register independent cleanup callbacks in `beforeLoopShutdown` and `afterLoopShutdown`. They run in order even if a previous callback fails or bootstrap never completed.
 
 A kernel requires exactly one compatible `configStore` plugin and the `secretStore` plugin named by `resolveSecretStore`.
 
@@ -116,17 +118,23 @@ export const minimalDistribution = defineDistribution({
 });
 ```
 
+## Usage events
+
+`models.subscribeUsage(listener)` receives an immutable record per billable dispatch. A replay emits no new record. The usage plugin accumulates amounts by currency and forwards run totals to `loops.reportUsage`. This keeps late charges visible after cancellation without reopening a run. Hosts can omit both subscriptions or supply their own accounting.
+
 ## Loop strategies and context
 
 A run accepts `maxTurns` from 1 to 128 and defaults to 8. Each model round counts once, including any resulting tool calls. The optional `maxHistoryMessages` (1 to 10,000) is a soft window for previous messages. The system instructions, current request and latest complete action survive compaction. A group of tool results stays with its assistant call. Unset the window to retain all history.
 
-The desktop host supplies ReAct and CodeAct from `@borg/plugin-loop-strategies/service`. A minimal kernel supports the default tool loop. Only a trusted host strategy and a matching persona can select sandbox execution. An explicit persona fixes the strategy for its runs.
+The desktop host supplies ReAct and CodeAct from `@borg/plugin-loop-strategies/service`. The first installed host strategy is the default. With no providers or selected strategy the kernel runs a single guarded model completion. To run a tool loop, install a strategy or select a plugin contribution by id. Only a trusted host strategy and a matching persona can select sandbox execution. An explicit persona fixes the strategy for its runs.
 
 To contribute a strategy, declare the `loops.strategy` permission and `loopStrategy` contribution kind. Register during activation using an id under the plugin's namespace.
 
 ```ts
 context.capability("borg.loopStrategies", "^1").register({
   id: "example.writer.short",
+  useTools: true,
+  decide: (_turn, completion) => completion.toolCallCount ? "tools" : "finish",
   beforeModel: () => "Answer in one paragraph.",
   async wrapModelCall({ signal }, next) {
     signal.throwIfAborted()
@@ -135,5 +143,7 @@ context.capability("borg.loopStrategies", "^1").register({
   onCompact: (_turn, discarded) => summarizeLocally(discarded),
 })
 ```
+
+The kernel passes approved content and a tool call count to `decide`. Return `"finish"` to release that answer, `"tools"` to dispatch the model's original calls under the run policy, or `{ observation }` to supply user-level feedback for another round. The kernel enforces the turn budget for all three paths.
 
 Select it using `strategyId` on a headless run or `loopStrategy` on a persona. The selected strategy can read discarded history, so install only trusted providers. Summary text and model hints are user content subject to normal scanning. Both `wrapModelCall` and `wrapToolCall` must await `next()` exactly once. The kernel keeps the original result or error, including scanner and approval denials. `afterTurn` runs after a completed round. Deactivation unregisters the strategy and cancels its live runs.
