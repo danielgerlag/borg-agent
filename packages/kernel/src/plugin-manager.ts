@@ -259,6 +259,31 @@ async function withTimeout(
   }
 }
 
+class ActivationCancelled extends Error {}
+
+interface PendingActivation {
+  cancel(): void;
+  readonly finished: Promise<void>;
+}
+
+// Plugin code may ignore cancellation. Release the manager immediately while
+// retaining a rejection handler for the abandoned operation.
+async function duringActivation<T>(signal: AbortSignal, operation: Promise<T>): Promise<T> {
+  let abort!: () => void;
+  const cancellation = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+  try {
+    const result = await Promise.race([operation, cancellation]);
+    signal.throwIfAborted();
+    return result;
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 export class PluginManager {
   readonly #records = new Map<string, PluginRecord>();
   readonly #sources = new Map<string, PluginSource>();
@@ -266,6 +291,10 @@ export class PluginManager {
   #overrides: Record<string, boolean> = {};
   readonly #active = new Map<string, ActivePlugin>();
   readonly #activationOrder: string[] = [];
+  readonly #pending = new Map<string, PendingActivation>();
+  readonly #changes = new Map<string, Promise<PluginCatalogEntry>>();
+  #shutdownGeneration = 0;
+  #draining = 0;
   readonly #stopping = new Map<string, Promise<void>>();
   readonly #subscribers = new Map<symbol, () => void | Promise<void>>();
   readonly #shutdownTimeoutMs: number;
@@ -327,6 +356,7 @@ export class PluginManager {
     }
 
     const manifest: BorgPluginManifest = parsedManifest.data;
+    if (this.#draining) throw new PluginLoadError(manifest.id, "Plugins are shutting down");
     if (source.isolation && manifest.contributes.kinds?.some(
       (kind) => kind === "configStore" || kind === "secretStore",
     )) {
@@ -369,6 +399,12 @@ export class PluginManager {
     });
 
     const controller = new AbortController();
+    let finish!: () => void;
+    const pending = {
+      cancel: () => controller.abort(new ActivationCancelled()),
+      finished: new Promise<void>((resolve) => { finish = resolve; }),
+    };
+    this.#pending.set(manifest.id, pending);
     const disposables: Disposable[] = [];
     const operations = new Set<Promise<unknown>>();
     const stagedRegistrations: StagedRegistration[] = [];
@@ -393,7 +429,10 @@ export class PluginManager {
           controller.abort(error);
         }
       };
-      definition = asDefinition(await (source.isolation ? source.loadMain(onFailure) : source.loadMain()));
+      definition = asDefinition(await duringActivation(
+        controller.signal,
+        source.isolation ? source.loadMain(onFailure) : source.loadMain(),
+      ));
       if (!definitionsAgree(manifest, definition)) {
         throw new PluginLoadError(
           manifest.id,
@@ -406,7 +445,11 @@ export class PluginManager {
       const contributionKinds = new Set(manifest.contributes.kinds ?? []);
       const permissions = new Set(grants);
       const track = <TDisposable extends Disposable>(disposable: TDisposable): TDisposable => {
-        disposables.push(disposable);
+        if (controller.signal.aborted) {
+          void this.#disposeAll([disposable]);
+        } else {
+          disposables.push(disposable);
+        }
         return disposable;
       };
       const trackOperation = <T>(operation: Promise<T>): Promise<T> => {
@@ -427,6 +470,7 @@ export class PluginManager {
         let disposed = false;
         const placeholder: Disposable = {
           dispose: async () => {
+            if (disposed) return;
             disposed = true;
             await committed?.dispose();
           },
@@ -507,7 +551,7 @@ export class PluginManager {
       } else if (definition.configSchema) {
         const config = requireConfig();
         track(config.registerSchema(manifest.id, definition.configSchema));
-        await config.get(manifest.id);
+        await duringActivation(controller.signal, config.get(manifest.id));
       }
 
       const services: Omit<PluginContext, "capability"> &
@@ -1282,16 +1326,21 @@ export class PluginManager {
         },
       };
 
-      const activationDisposable = await definition.activate(context);
-      if (activationDisposable) {
-        track(activationDisposable);
-      }
+      controller.signal.throwIfAborted();
+      await duringActivation(
+        controller.signal,
+        Promise.resolve(definition.activate(context)).then((disposable) => {
+          if (disposable) track(disposable);
+        }),
+      );
 
       controller.signal.throwIfAborted();
       for (const registration of stagedRegistrations) {
         registration.commit();
       }
+      controller.signal.throwIfAborted();
       activationCommitted = true;
+      this.#pending.delete(manifest.id);
 
       this.#active.set(manifest.id, {
         manifest: { ...manifest, permissions: [...permissions] },
@@ -1327,6 +1376,12 @@ export class PluginManager {
       await this.#disposeAll(disposables);
       this.bus.removePlugin(manifest.id);
 
+      if (controller.signal.reason instanceof ActivationCancelled) {
+        const record: PluginRecord = { id: manifest.id, version: manifest.version, status: "disabled" };
+        this.#records.set(manifest.id, record);
+        this.#publishLifecycle();
+        return record;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.#records.set(manifest.id, {
         id: manifest.id,
@@ -1341,13 +1396,19 @@ export class PluginManager {
         : new PluginLoadError(manifest.id, `Plugin ${manifest.id} failed to activate: ${message}`, {
             cause: error,
           });
+    } finally {
+      if (this.#pending.get(manifest.id) === pending) this.#pending.delete(manifest.id);
+      finish();
     }
   }
 
   async activateAll(sources: readonly PluginSource[]): Promise<readonly PluginRecord[]> {
+    if (this.#draining) return [];
+    const generation = this.#shutdownGeneration;
     this.#overrides = await this.#readOverrides();
     const records: PluginRecord[] = [];
     for (const source of sources) {
+      if (generation !== this.#shutdownGeneration) break;
       const parsed = pluginManifestSchema.safeParse(source.manifest);
       if (parsed.success) {
         this.#sources.set(parsed.data.id, source);
@@ -1398,6 +1459,7 @@ export class PluginManager {
     pluginId: string,
     enabled: boolean,
   ): Promise<PluginCatalogEntry> {
+    if (this.#draining) throw new Error("Plugins are shutting down");
     const source = this.#sources.get(pluginId);
     const record = this.#records.get(pluginId);
     if (!source && !record) {
@@ -1408,33 +1470,50 @@ export class PluginManager {
       throw new Error(`Plugin ${pluginId} is locked: ${lockReason}`);
     }
 
-    if (!source?.isolation) {
-      await this.#options.config?.update(PLUGIN_ENABLEMENT_NAMESPACE, { [pluginId]: enabled });
-      this.#overrides[pluginId] = enabled;
-    }
-
-    if (enabled) {
-      if (!this.#active.has(pluginId)) {
-        if (!source) {
-          throw new Error(`Plugin ${pluginId} has no stored source`);
-        }
-        await this.activate(source);
+    // Serialize preference writes and teardown per id, but interrupt a pending
+    // load/activation synchronously so a disable never waits on plugin code.
+    const previous = this.#changes.get(pluginId);
+    const generation = this.#shutdownGeneration;
+    const change = Promise.resolve(previous).catch(() => undefined).then(async () => {
+      if (!source?.isolation) {
+        await this.#options.config?.update(PLUGIN_ENABLEMENT_NAMESPACE, { [pluginId]: enabled });
+        this.#overrides[pluginId] = enabled;
       }
-    } else if (this.#active.has(pluginId)) {
-      await this.deactivate(pluginId);
-    } else {
-      this.#records.set(pluginId, {
-        id: pluginId,
-        version: record?.version ?? this.#sourceVersion(pluginId),
-        status: "disabled",
-      });
-      this.#publishLifecycle();
+      await this.#pending.get(pluginId)?.finished;
+      await this.#stopping.get(pluginId);
+      if (enabled) {
+        if (generation === this.#shutdownGeneration && this.#changes.get(pluginId) === change &&
+            !this.#active.has(pluginId)) {
+          if (!source) throw new Error(`Plugin ${pluginId} has no stored source`);
+          await this.activate(source);
+        }
+      } else if (this.#active.has(pluginId)) {
+        await this.deactivate(pluginId);
+      } else if (this.#records.get(pluginId)?.status !== "disabled") {
+        this.#records.set(pluginId, {
+          id: pluginId,
+          version: record?.version ?? this.#sourceVersion(pluginId),
+          status: "disabled",
+        });
+        this.#publishLifecycle();
+      }
+      return this.#toCatalogEntry(pluginId);
+    });
+    this.#changes.set(pluginId, change);
+    if (!enabled) this.#pending.get(pluginId)?.cancel();
+    try {
+      return await change;
+    } finally {
+      if (this.#changes.get(pluginId) === change) this.#changes.delete(pluginId);
     }
-
-    return this.#toCatalogEntry(pluginId);
   }
 
   async deactivate(pluginId: string): Promise<void> {
+    const pending = this.#pending.get(pluginId);
+    if (pending) {
+      pending.cancel();
+      return pending.finished;
+    }
     return this.#stop(pluginId);
   }
 
@@ -1537,6 +1616,19 @@ export class PluginManager {
   }
 
   async deactivateAll(): Promise<void> {
+    this.#shutdownGeneration++;
+    this.#draining++;
+    try {
+      await this.#drain();
+    } finally {
+      this.#draining--;
+    }
+  }
+
+  async #drain(): Promise<void> {
+    const pending = [...this.#pending.values()];
+    for (const activation of pending) activation.cancel();
+    await Promise.allSettled([...this.#changes.values(), ...pending.map(({ finished }) => finished)]);
     for (const pluginId of [...this.#activationOrder].reverse()) {
       try {
         await this.deactivate(pluginId);
