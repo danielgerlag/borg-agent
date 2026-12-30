@@ -2,7 +2,7 @@
   "id": "borg.bots",
   "version": "0.1.0",
   "engines": {
-    "borg": "^0.1.0"
+    "borg": "^0.2.0"
   },
   "main": "@borg/plugin-bots/main",
   "ui": "@borg/plugin-bots/ui",

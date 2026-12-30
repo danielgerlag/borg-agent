@@ -1,0 +1,19 @@
+{
+  "name": "borg-headless-starter",
+  "private": true,
+  "version": "0.1.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "tsc -p tsconfig.json && node dist/main.js",
+    "test": "npm start"
+  },
+  "dependencies": {
+    "@borg-agent/contracts": "0.1.0",
+    "@borg-agent/kernel": "0.1.0",
+    "@borg-agent/plugin-sdk": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.11",
+    "typescript": "7.0.2"
+  }
+}

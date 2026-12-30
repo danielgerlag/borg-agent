@@ -28,7 +28,7 @@ const pluginId = "example.hello-world";
 export default definePlugin({
   id: pluginId,
   version: "0.1.0",
-  engines: { borg: "^0.1.0" },
+  engines: { borg: "^0.2.0" },
   permissions: [
     "tools.register",
     "tools.invoke",

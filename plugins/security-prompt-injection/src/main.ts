@@ -17,7 +17,7 @@ export default definePlugin({
   id: "borg.security.prompt-injection",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["scanners.register"],
   contributes: {

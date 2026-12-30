@@ -46,7 +46,7 @@ describe("desktop distribution", () => {
     expect(desktopDistribution.id).toBe("borg.desktop");
     expect(desktopDistribution.name).toBe("Borg Desktop");
     expect(desktopDistribution.version).toBe("0.1.0");
-    expect(desktopDistribution.kernel).toBe("^0.1.0");
+    expect(desktopDistribution.kernel).toBe("^0.2.0");
     expect(satisfiesBorgEngine(desktopDistribution.kernel, KERNEL_API_VERSION)).toBe(
       true,
     );

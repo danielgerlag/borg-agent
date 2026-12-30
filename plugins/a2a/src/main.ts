@@ -27,7 +27,7 @@ export default definePlugin({
   id: "borg.a2a",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "a2a.read",

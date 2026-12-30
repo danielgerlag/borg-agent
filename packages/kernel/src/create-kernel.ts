@@ -41,7 +41,7 @@ import { WorkspaceService } from "./workspace-service";
 /** The kernel release; kept equal to packages/kernel/package.json by test/kernel-version.test.ts. */
 export const KERNEL_VERSION = "0.1.0";
 /** The version plugin `engines.borg` ranges are checked against. */
-export const KERNEL_API_VERSION = "0.1.0";
+export const KERNEL_API_VERSION = "0.2.0";
 
 export interface KernelHost {
   /** Root for kernel-owned files: `<dataDirectory>/workspaces/sessions` and `<dataDirectory>/plugins/<pluginId>`. */

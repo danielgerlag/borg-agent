@@ -986,7 +986,7 @@ export function createFakePluginContext(
   return {
     pluginId: overrides.pluginId ?? "test.plugin",
     signal: overrides.signal ?? new AbortController().signal,
-    host: overrides.host ?? { version: "0.1.0", platform: "test" },
+    host: overrides.host ?? { version: "0.2.0", platform: "test" },
     logger: overrides.logger ?? console,
     bus: overrides.bus ?? missing("bus"),
     config: overrides.config ?? missing("config"),

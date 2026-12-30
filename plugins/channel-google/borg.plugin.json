@@ -2,7 +2,7 @@
   "id": "borg.channel.google",
   "version": "0.1.0",
   "engines": {
-    "borg": "^0.1.0"
+    "borg": "^0.2.0"
   },
   "main": "@borg/plugin-channel-google/main",
   "ui": "@borg/plugin-channel-google/ui",

@@ -72,7 +72,7 @@ export function defineHarness(definition: HarnessDefinition): Distribution {
     id: definition.id,
     name: definition.name,
     version: definition.version ?? "0.1.0",
-    kernel: "^0.1.0",
+    kernel: "^0.2.0",
     plugins: [...platform, ...definition.plugins],
     defaults: {
       models: ["borg.mock-llm:mock:scripted"],

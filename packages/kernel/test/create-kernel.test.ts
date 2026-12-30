@@ -134,7 +134,7 @@ function memoryConfigSource(): PluginSource {
   return sourceFor({
     id: "test.config",
     version: "0.1.0",
-    engines: { borg: "^0.1.0" },
+    engines: { borg: "^0.2.0" },
     permissions: [],
     contributes: { kinds: ["configStore"] },
     activate(context) {
@@ -147,7 +147,7 @@ function memorySecretSource(): PluginSource {
   return sourceFor({
     id: "test.secrets",
     version: "0.1.0",
-    engines: { borg: "^0.1.0" },
+    engines: { borg: "^0.2.0" },
     permissions: [],
     contributes: { kinds: ["secretStore"] },
     activate(context) {
@@ -179,7 +179,7 @@ describe("createKernel", () => {
       sourceFor({
         id: "test.strategy",
         version: "0.1.0",
-        engines: { borg: "^0.1.0" },
+        engines: { borg: "^0.2.0" },
         permissions: ["loops.strategy"],
         contributes: { kinds: ["loopStrategy"] },
         activate(context) {
@@ -194,7 +194,7 @@ describe("createKernel", () => {
       sourceFor({
         id: "test.config",
         version: "0.1.0",
-        engines: { borg: "^0.1.0" },
+        engines: { borg: "^0.2.0" },
         permissions: [],
         contributes: { kinds: ["configStore"] },
         activate(context) {
@@ -204,7 +204,7 @@ describe("createKernel", () => {
       sourceFor({
         id: "test.secrets",
         version: "0.1.0",
-        engines: { borg: "^0.1.0" },
+        engines: { borg: "^0.2.0" },
         permissions: [],
         contributes: { kinds: ["secretStore"] },
         activate(context) {
@@ -215,7 +215,7 @@ describe("createKernel", () => {
       sourceFor({
         id: "borg.mock-llm",
         version: "0.1.0",
-        engines: { borg: "^0.1.0" },
+        engines: { borg: "^0.2.0" },
         permissions: ["models.register"],
         contributes: { kinds: ["llmProvider"] },
         activate(context) {
@@ -260,7 +260,7 @@ describe("createKernel", () => {
       sourceFor({
         id: "test.tools",
         version: "0.1.0",
-        engines: { borg: "^0.1.0" },
+        engines: { borg: "^0.2.0" },
         permissions: ["tools.register"],
         contributes: { kinds: ["tool"] },
         activate(context) {

@@ -15,6 +15,8 @@ The product is plugins. Borg Agent is an agentic harness microkernel. It's a min
 
 ## Run a harness headless
 
+For a standalone project with the **published 0.1 packages**, copy [starters/headless](starters/headless/) and run `npm ci && npm start`. The workspace example below uses the **development 0.2 API**. See [compatibility and migration](docs/compatibility.md).
+
 This is `examples/headless/src/main.ts`. It defines a four-plugin distribution, boots the kernel in plain Node, sends one command to the hello plugin, and stops. The kernel needs a config store and a secret store to start, so the distribution bundles `borg.config.sqlite` and `borg.secrets.dev` next to `borg.hello` and the `borg.mock-llm` model provider.
 
 ```ts
@@ -35,7 +37,7 @@ const distribution = defineDistribution({
   id: "example.headless",
   name: "Headless example",
   version: "0.1.0",
-  kernel: "^0.1.0",
+  kernel: "^0.2.0",
   plugins: ["borg.config.sqlite", "borg.secrets.dev", "borg.mock-llm", "borg.hello"],
 });
 const kernel = createKernel({
@@ -59,7 +61,7 @@ After `pnpm build`, run it with `node examples/headless/dist/main.js`. It prints
 
 ## A local agent whose features are plugins
 
-The desktop app is a local agent. Features such as chat, graphs, model providers, MCP, and channels are plugins. The kernel hosts them. It owns process lifetime, trust, personas, the loop runtime, the tool pipeline, and the slots where plugin screens sit.
+The desktop app is a local agent. Features such as chat, graphs, model providers, MCP, and channels are plugins. The kernel hosts them. The kernel manages lifecycle, trust, the loop runtime and the tool pipeline. The desktop host supplies optional providers and screen slots.
 
 A plugin is a package. Its manifest names the version, the kernel range it supports, the permissions it needs, and the commands, tools, and screens it adds. At activation the kernel checks the manifest. When the plugin calls the host, the kernel enforces those permissions.
 
@@ -70,14 +72,14 @@ const distribution = defineDistribution({
   id: "example.headless",
   name: "Headless example",
   version: "0.1.0",
-  kernel: "^0.1.0",
+  kernel: "^0.2.0",
   plugins: ["borg.config.sqlite", "borg.secrets.dev", "borg.mock-llm", "borg.hello"],
 });
 ```
 
 `borg.config.sqlite` and `borg.secrets.dev` are in that list because the kernel needs a config store and a secret store to start. `borg.mock-llm` is the model provider. `borg.hello` is the feature the example calls. `createKernel()` loads the list in a normal Node process. The desktop host calls `createKernel()` with `borg.desktop`, which names the plugins bundled in the app.
 
-Plugins do not import one another. They call commands on the kernel bus, or they import another plugin's `/contract` export. Personas and the safety checks stay in the kernel, because every plugin uses them. A distribution can leave a feature out.
+Plugins do not import one another. They call commands on the kernel bus, or they import another plugin's `/contract` export. The persona plugin supplies the profile service. Safety checks stay in the kernel. A distribution can leave a feature out.
 
 ## Quickstart
 

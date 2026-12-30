@@ -98,7 +98,7 @@ export default definePlugin({
   id: "borg.tools.core",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["fs:sessionWorkspace", "tools.register", "sandbox.run"],
   contributes: {

@@ -16,9 +16,10 @@ const packageJson = JSON.parse(
 ) as { readonly version: unknown };
 
 describe("kernel versions", () => {
-  it("matches the package version and the 0.1 engine range", () => {
+  it("matches the package version and rejects the previous API generation", () => {
     expect(KERNEL_VERSION).toBe(packageJson.version);
-    expect(KERNEL_API_VERSION).toBe("0.1.0");
-    expect(satisfiesBorgEngine("^0.1.0", KERNEL_API_VERSION)).toBe(true);
+    expect(KERNEL_API_VERSION).toBe("0.2.0");
+    expect(satisfiesBorgEngine("^0.1.0", KERNEL_API_VERSION)).toBe(false);
+    expect(satisfiesBorgEngine("^0.2.0", KERNEL_API_VERSION)).toBe(true);
   });
 });

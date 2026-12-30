@@ -47,7 +47,7 @@ Hello's manifest, `plugins/hello/borg.plugin.json`:
   "id": "borg.hello",
   "version": "0.1.0",
   "engines": {
-    "borg": "^0.1.0"
+    "borg": "^0.2.0"
   },
   "main": "@borg/plugin-hello/main",
   "ui": "@borg/plugin-hello/ui",
@@ -77,7 +77,7 @@ export default definePlugin({
   id: "borg.hello",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["notifications:send", "ui.flightDeck", "ui.settings"],
   contributes: {
@@ -100,7 +100,7 @@ export default definePlugin({
 1. `pluginManifestSchema.safeParse` must succeed. A bad manifest throws `Plugin manifest did not match the Borg manifest schema`.
 2. A contributed event id for which `isKernelOnlyEvent` is true throws `Event <id> is reserved by the kernel`. `KERNEL_ONLY_EVENT_IDS` in `packages/contracts/src/index.ts` contains `channelInboundMessage`.
 3. Discovering an id that already has a record other than `disabled` throws `Plugin <id> was discovered twice`.
-4. `satisfiesBorgEngine(manifest.engines.borg, hostVersion)` must be true. `createKernel` passes `KERNEL_API_VERSION` (`0.1.0` in `packages/kernel/src/create-kernel.ts`) as `hostVersion`. A prerelease kernel version satisfies a range only when the range string contains `-` (`satisfiesBorgEngine` in `packages/kernel/src/engine-range.ts`). An unsatisfied range is stored as status `incompatible` and `loadMain` is not called.
+4. `satisfiesBorgEngine(manifest.engines.borg, hostVersion)` must be true. `createKernel` passes `KERNEL_API_VERSION` (`0.2.0` in `packages/kernel/src/create-kernel.ts`) as `hostVersion`. A prerelease kernel version satisfies a range only when the range string contains `-` (`satisfiesBorgEngine` in `packages/kernel/src/engine-range.ts`). An unsatisfied range is stored as status `incompatible` and `loadMain` is not called.
 5. `loadMain()` runs, and `definitionsAgree` must pass.
 6. `context.bus.handle` later requires the command id to be in `contributes.commands`. `context.bus.emit` requires the event id to be in `contributes.events`. Both checks live in `packages/kernel/src/command-event-bus.ts` and throw `did not declare command` or `did not declare event`. A second handler for the same command id throws `already handled`.
 
