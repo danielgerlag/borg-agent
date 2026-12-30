@@ -603,16 +603,13 @@ export default definePlugin({
         throw new Error(`Chat session ${sessionId} is unavailable`);
       }
       const turnId = randomUUID();
-      const parent = await context.executions.grant(
-        current.security.headExecutionId,
-      );
       const turn = await context.executions.bind({
-        mode: "child",
+        mode: "continuation",
         subject: {
           kind: "chat-turn",
           id: `${sessionId}/${turnId}`,
         },
-        parent,
+        previousExecutionId: current.security.headExecutionId,
       });
       await turn.observe({
         classification: "internal",
@@ -819,14 +816,12 @@ export default definePlugin({
       });
       const execution = parentRecord
         ? await context.executions.bind({
-            mode: "child",
+            mode: "continuation",
             subject: {
               kind: "chat-session",
               id: sessionId,
             },
-            parent: await context.executions.grant(
-              parentRecord.security.headExecutionId,
-            ),
+            previousExecutionId: parentRecord.security.headExecutionId,
           })
         : await context.executions.bind({
             mode: "root",

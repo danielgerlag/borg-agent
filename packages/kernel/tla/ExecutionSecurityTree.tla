@@ -80,27 +80,36 @@ CreateParentGrant(g, parent, grantee) ==
     /\ UNCHANGED <<exists, parentOf, ownerOf, flowOf, cls, rev, lifecycle,
                    outcome, imported, childForkCls, grantUses>>
 
-\* ExecutionSecurityService.#bindChild
-BindChild(c, owner, g, flow) ==
+Fork(c, p, owner, flow) ==
     /\ c \in ChildExecs
     /\ ~exists[c]
+    /\ exists[p]
+    /\ exists' = [exists EXCEPT ![c] = TRUE]
+    /\ parentOf' = [parentOf EXCEPT ![c] = p]
+    /\ ownerOf' = [ownerOf EXCEPT ![c] = owner]
+    /\ flowOf' = [flowOf EXCEPT ![c] = flow]
+    /\ cls' = [cls EXCEPT ![c] = cls[p]]
+    /\ rev' = [rev EXCEPT ![c] = 1]
+    /\ lifecycle' = [lifecycle EXCEPT ![c] = "open"]
+    /\ childForkCls' = [childForkCls EXCEPT ![c] = cls[p]]
+    /\ UNCHANGED <<outcome, imported>>
+
+\* ExecutionSecurityService.#bindChild with a live grant
+BindChild(c, owner, g, flow) ==
     /\ grants[g].issued
     /\ ~grants[g].used
     /\ grants[g].grantee = owner
     /\ LET p == grants[g].parent IN
-       /\ exists[p]
        /\ lifecycle[p] = "open"
-       /\ exists' = [exists EXCEPT ![c] = TRUE]
-       /\ parentOf' = [parentOf EXCEPT ![c] = p]
-       /\ ownerOf' = [ownerOf EXCEPT ![c] = owner]
-       /\ flowOf' = [flowOf EXCEPT ![c] = flow]
-       /\ cls' = [cls EXCEPT ![c] = cls[p]]
-       /\ rev' = [rev EXCEPT ![c] = 1]
-       /\ lifecycle' = [lifecycle EXCEPT ![c] = "open"]
-       /\ grants' = [grants EXCEPT ![g].used = TRUE]
-       /\ childForkCls' = [childForkCls EXCEPT ![c] = cls[p]]
-       /\ grantUses' = [grantUses EXCEPT ![g] = @ + 1]
-       /\ UNCHANGED <<outcome, imported>>
+       /\ Fork(c, p, owner, flow)
+    /\ grants' = [grants EXCEPT ![g].used = TRUE]
+    /\ grantUses' = [grantUses EXCEPT ![g] = @ + 1]
+
+\* A same-owner detached continuation inherits a snapshot without delegation.
+ContinueExecution(c, p) ==
+    /\ flowOf[p] = "detached"
+    /\ Fork(c, p, ownerOf[p], "detached")
+    /\ UNCHANGED <<grants, grantUses>>
 
 \* ExecutionSecurityService.observe
 Observe(e, level) ==
@@ -163,9 +172,15 @@ ImportDetached(p, c) ==
 Next ==
     \/ \E g \in GrantIds, p \in Execs, o \in Owners : CreateParentGrant(g, p, o)
     \/ \E c \in ChildExecs, o \in Owners, g \in GrantIds, f \in Flows : BindChild(c, o, g, f)
+    \/ \E c \in ChildExecs, p \in Execs : ContinueExecution(c, p)
     \/ \E e \in Execs, l \in 1..MaxClass : Observe(e, l)
     \/ \E e \in Execs, out \in Outcomes : Close(e, out)
     \/ \E p \in Execs, c \in ChildExecs : ImportDetached(p, c)
+
+ClosedParentFork ==
+    [][\A c \in ChildExecs, p \in Execs :
+        (~exists[c] /\ exists'[c] /\ parentOf'[c] = p /\ lifecycle[p] = "closed")
+          => (ownerOf'[c] = ownerOf[p] /\ flowOf[p] = "detached" /\ flowOf'[c] = "detached")]_vars
 
 Spec == Init /\ [][Next]_vars
 

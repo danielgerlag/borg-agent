@@ -40,4 +40,5 @@ Models `packages/kernel/src/execution-security.ts` across root/child bindings (`
 - `MergedChildRaisesOpenParent` — every closed `merge_to_parent` child whose parent is still open has raised its parent's classification accordingly.
 - `ImportedDetachedRaisesParent` — every imported detached child is closed and has raised its parent's classification.
 - `OpenExecCanAlwaysClose` — no open execution (including a `merge_to_parent` child whose parent already closed) is ever permanently stranded from closing.
+- `ClosedParentFork` — only same-owner detached continuations can inherit a closed execution.
 - `MonotonicAndImmutable` — classifications and revisions are monotonic, and closed executions are immutable.
