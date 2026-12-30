@@ -1,0 +1,35 @@
+{
+  "name": "@borg/distribution-borg-inbox",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": "./dist/src/index.js",
+    "./host": "./dist/host/index.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@borg-agent/kernel": "workspace:*",
+    "@borg-agent/contracts": "workspace:*",
+    "@borg-agent/plugin-sdk": "workspace:*",
+    "@borg/host-services": "workspace:*",
+    "@borg/plugin-config-sqlite": "workspace:*",
+    "@borg/plugin-security-prompt-injection": "workspace:*",
+    "@borg/plugin-ollama": "workspace:*",
+    "@borg/plugin-mock-llm": "workspace:*",
+    "@borg/plugin-memory-knowledge": "workspace:*",
+    "@borg/plugin-channel-m365": "workspace:*",
+    "@borg/plugin-channel-google": "workspace:*",
+    "@borg/plugin-channel-slack": "workspace:*",
+    "@borg/plugin-channel-mock": "workspace:*",
+    "@borg/plugin-search-tavily": "workspace:*",
+    "@borg/plugin-feedback": "workspace:*",
+    "@borg/plugin-bots": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

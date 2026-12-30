@@ -1,0 +1,34 @@
+{
+  "name": "@borg/distribution-borg-code",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": "./dist/src/index.js",
+    "./host": "./dist/host/index.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@borg-agent/kernel": "workspace:*",
+    "@borg-agent/contracts": "workspace:*",
+    "@borg-agent/plugin-sdk": "workspace:*",
+    "@borg/host-services": "workspace:*",
+    "@borg/plugin-config-sqlite": "workspace:*",
+    "@borg/plugin-security-prompt-injection": "workspace:*",
+    "@borg/plugin-ollama": "workspace:*",
+    "@borg/plugin-mock-llm": "workspace:*",
+    "@borg/plugin-memory-knowledge": "workspace:*",
+    "@borg/plugin-secrets-dev": "workspace:*",
+    "@borg/plugin-tools-core": "workspace:*",
+    "@borg/plugin-mcp": "workspace:*",
+    "@borg/plugin-context-map": "workspace:*",
+    "@borg/plugin-usage": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/host/cli.js"
+  }
+}

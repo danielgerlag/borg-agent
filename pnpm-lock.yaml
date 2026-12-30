@@ -192,6 +192,102 @@ importers:
         specifier: ^2.11.14
         version: 2.11.14(solid-js@1.9.15)(supports-color@7.2.0)(vite@8.2.2(@types/node@26.3.0)(jiti@2.7.0))
 
+  distributions/borg-code:
+    dependencies:
+      '@borg-agent/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../../packages/host-services
+      '@borg/plugin-config-sqlite':
+        specifier: workspace:*
+        version: link:../../plugins/config-sqlite
+      '@borg/plugin-context-map':
+        specifier: workspace:*
+        version: link:../../plugins/context-map
+      '@borg/plugin-mcp':
+        specifier: workspace:*
+        version: link:../../plugins/mcp
+      '@borg/plugin-memory-knowledge':
+        specifier: workspace:*
+        version: link:../../plugins/memory-knowledge
+      '@borg/plugin-mock-llm':
+        specifier: workspace:*
+        version: link:../../plugins/mock-llm
+      '@borg/plugin-ollama':
+        specifier: workspace:*
+        version: link:../../plugins/ollama
+      '@borg/plugin-secrets-dev':
+        specifier: workspace:*
+        version: link:../../plugins/secrets-dev
+      '@borg/plugin-security-prompt-injection':
+        specifier: workspace:*
+        version: link:../../plugins/security-prompt-injection
+      '@borg/plugin-tools-core':
+        specifier: workspace:*
+        version: link:../../plugins/tools-core
+      '@borg/plugin-usage':
+        specifier: workspace:*
+        version: link:../../plugins/usage
+
+  distributions/borg-inbox:
+    dependencies:
+      '@borg-agent/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../../packages/host-services
+      '@borg/plugin-bots':
+        specifier: workspace:*
+        version: link:../../plugins/bots
+      '@borg/plugin-channel-google':
+        specifier: workspace:*
+        version: link:../../plugins/channel-google
+      '@borg/plugin-channel-m365':
+        specifier: workspace:*
+        version: link:../../plugins/channel-m365
+      '@borg/plugin-channel-mock':
+        specifier: workspace:*
+        version: link:../../plugins/channel-mock
+      '@borg/plugin-channel-slack':
+        specifier: workspace:*
+        version: link:../../plugins/channel-slack
+      '@borg/plugin-config-sqlite':
+        specifier: workspace:*
+        version: link:../../plugins/config-sqlite
+      '@borg/plugin-feedback':
+        specifier: workspace:*
+        version: link:../../plugins/feedback
+      '@borg/plugin-memory-knowledge':
+        specifier: workspace:*
+        version: link:../../plugins/memory-knowledge
+      '@borg/plugin-mock-llm':
+        specifier: workspace:*
+        version: link:../../plugins/mock-llm
+      '@borg/plugin-ollama':
+        specifier: workspace:*
+        version: link:../../plugins/ollama
+      '@borg/plugin-search-tavily':
+        specifier: workspace:*
+        version: link:../../plugins/search-tavily
+      '@borg/plugin-security-prompt-injection':
+        specifier: workspace:*
+        version: link:../../plugins/security-prompt-injection
+
   distributions/desktop:
     dependencies:
       '@borg-agent/kernel':

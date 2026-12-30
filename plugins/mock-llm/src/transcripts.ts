@@ -99,6 +99,21 @@ export const mockTranscriptFixtures: readonly MockTranscriptFixture[] =
       resultPath: ["answer", "text"],
     },
     {
+      id: "code-file",
+      prompt: "scenario:code",
+      requiresAdvertisedTool: true,
+      toolCall: {
+        id: "mock-code-call",
+        name: "filesystem.write",
+        input: {
+          path: "sum.js",
+          content: "export const sum = (a, b) => a + b;\n",
+        },
+      },
+      finalPrefix: "Wrote ",
+      resultPath: ["path"],
+    },
+    {
       id: "workspace-file",
       prompt: "scenario:file",
       toolCall: {
