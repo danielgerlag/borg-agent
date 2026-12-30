@@ -2,11 +2,12 @@ import type { PluginSource } from "@borg-agent/kernel";
 import {
   definePlugin,
   type BorgPluginManifest,
+  type ConfigStoreProvider,
   type JsonValue,
+  type SecretStoreProvider,
   type StoreEntry,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
-import type { ConfigStoreProvider, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 
 class MemoryConfigStore implements ConfigStoreProvider {
   readonly configs = new Map<string, JsonValue>();
