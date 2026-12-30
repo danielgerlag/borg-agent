@@ -14,8 +14,9 @@
     "dev": "pnpm build && node scripts/run-electron.mjs",
     "start": "pnpm build && node scripts/run-electron.mjs",
     "typecheck": "pnpm build && pnpm -r --if-present typecheck && tsc -p tsconfig.tests.json && pnpm api:check",
-    "test": "pnpm build && vitest run",
-    "test:coverage": "pnpm build && vitest run --coverage",
+    "test": "pnpm build && vitest run && pnpm test:ui",
+    "test:ui": "vitest run --config vitest.ui.config.mts",
+    "test:coverage": "pnpm build && vitest run --coverage && pnpm test:ui --coverage",
     "test:e2e": "pnpm build && playwright test",
     "package:mac": "node scripts/package-macos.mjs",
     "verify:deploy": "node scripts/verify-packaged-app.mjs --deploy",
@@ -36,7 +37,11 @@
     "@vitest/coverage-v8": "^4.1.11",
     "electron": "^44.0.0",
     "eslint": "10.11.0",
+    "jsdom": "31.3.0",
+    "solid-js": "^1.9.15",
     "typescript": "^7.0.2",
+    "vite": "^8.2.2",
+    "vite-plugin-solid": "2.11.17",
     "vitest": "^4.1.11"
   }
 }

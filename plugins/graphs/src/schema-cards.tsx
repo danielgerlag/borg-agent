@@ -70,6 +70,7 @@ const SchemaCardEditor: Component<SchemaCardEditorProps> = (props) => {
                 label="Type"
                 value={card().type}
                 onChange={(type) => {
+                  if (type === card().type) return;
                   if (
                     type !== "string" &&
                     type !== "number" &&
@@ -170,6 +171,7 @@ const SchemaCardEditor: Component<SchemaCardEditorProps> = (props) => {
                 label="Widget"
                 value={card().xUi?.widget ?? ""}
                 onChange={(widget) => {
+                  if (widget === (card().xUi?.widget ?? "")) return;
                   if (!widget) {
                     const { xUi: _removed, ...rest } = card();
                     replace(

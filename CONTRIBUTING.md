@@ -116,3 +116,9 @@ Read `docs/architecture.md` before changing `packages/kernel` or the plugin SDK.
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope when one fits, as the history does: `feat(graphs): ...`, `fix(azure): ...`, `docs: ...`, `test(e2e): ...`, `build: ...`, `chore: ...`. Keep each pull request to one focused change, and make sure `pnpm lint`, `pnpm typecheck`, and `pnpm test` pass before you open it.
+
+### UI tests and coverage
+
+Place Solid component tests in `test/**/*.test.tsx` alongside the owning app, package, distribution or plugin. After building, run `pnpm test:ui` for jsdom tests or `pnpm test:ui --coverage` for the standalone TSX report. Both `pnpm test` and `pnpm test:coverage` include the UI suite.
+
+Coverage runs produce independent reports for TypeScript (`coverage/index.html`) and TSX (`coverage/ui/index.html`). The initial TSX floor covers the settings and graph editor tests, with 2% lines and statements, 1.5% branches and 3% functions. Raise it as the suite grows. Electron end-to-end tests run separately and contribute to neither percentage.

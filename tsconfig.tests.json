@@ -9,6 +9,11 @@
     "types": ["node", "vitest/globals"]
   },
   "include": [
+    "apps/**/test/**/*.tsx",
+    "plugins/**/test/**/*.tsx",
+    "packages/**/test/**/*.tsx",
+    "distributions/**/test/**/*.tsx",
+    "vitest.ui.config.mts",
     "apps/**/test/**/*.ts",
     "distributions/**/test/**/*.ts",
     "examples/**/test/**/*.ts",
