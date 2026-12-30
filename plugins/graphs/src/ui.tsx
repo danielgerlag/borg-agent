@@ -1447,8 +1447,8 @@ export default defineUiPlugin<Component>({
                 {(current) => (
                   <>
                     <header class="border-b border-[var(--border)] px-3 py-3 lg:px-5">
-                      <div class="flex flex-nowrap items-start gap-2 lg:gap-3">
-                        <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-start gap-2 lg:gap-3">
+                        <div class="min-w-0 grow basis-36">
                           <TextField
                             value={current().name}
                             onChange={(name) => {
@@ -1499,38 +1499,40 @@ export default defineUiPlugin<Component>({
                           ]}
                           size="sm"
                         />
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={saving() || running() || assistLoading()}
-                          onClick={() => setAssistOpen((open) => !open)}
-                          data-testid="graph-assist-toggle"
-                        >
-                          <Sparkles aria-hidden="true" size={15} />
-                          AI Assist
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={saving() || running()}
-                          onClick={() => void save()}
-                          data-testid="graph-save"
-                        >
-                          <Save aria-hidden="true" size={15} />
-                          {saving() ? "Saving…" : "Save"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={saving() || running()}
-                          onClick={() => void run()}
-                          data-testid="graph-run"
-                        >
-                          <Play aria-hidden="true" size={15} />
-                          {running() ? "Launching…" : "Run"}
-                        </Button>
+                        <div class="ml-auto flex flex-wrap justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={saving() || running() || assistLoading()}
+                            onClick={() => setAssistOpen((open) => !open)}
+                            data-testid="graph-assist-toggle"
+                          >
+                            <Sparkles aria-hidden="true" size={15} />
+                            AI Assist
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={saving() || running()}
+                            onClick={() => void save()}
+                            data-testid="graph-save"
+                          >
+                            <Save aria-hidden="true" size={15} />
+                            {saving() ? "Saving…" : "Save"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={saving() || running()}
+                            onClick={() => void run()}
+                            data-testid="graph-run"
+                          >
+                            <Play aria-hidden="true" size={15} />
+                            {running() ? "Launching…" : "Run"}
+                          </Button>
+                        </div>
                       </div>
                     </header>
 
