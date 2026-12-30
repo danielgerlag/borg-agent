@@ -27,7 +27,7 @@ describe("print bench distribution", () => {
     expect(printBenchDistribution.id).toBe("borg.print-bench");
     expect(printBenchDistribution.name).toBe("Print bench");
     expect(printBenchDistribution.version).toBe("0.1.0");
-    expect(printBenchDistribution.kernel).toBe("^0.1.0");
+    expect(printBenchDistribution.kernel).toBe("^0.2.0");
     expect(satisfiesBorgEngine(printBenchDistribution.kernel, KERNEL_API_VERSION)).toBe(
       true,
     );

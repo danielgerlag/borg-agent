@@ -173,7 +173,7 @@ export class SlackChannelController {
 
   #restFor(account: SlackChannelAccount): SlackRestClient {
     return new SlackRestClient({
-      http: this.#context.http,
+      http: this.#context.capability("borg.http", "^1"),
       readBotToken: () =>
         this.#context.secrets.get(
           connectorSecretKey(account.id, SLACK_BOT_TOKEN_SECRET_KEY),
@@ -284,7 +284,7 @@ export class SlackChannelController {
       task: undefined,
     };
     this.#sessions.set(account.id, session);
-    session.registration = this.#context.channels.register({
+    session.registration = this.#context.capability("borg.channels", "^1").register({
       id: connectorAdapterId(SLACK_ADAPTER_ID, account.id),
       capacity: "private",
       destinations: [...account.allowedChannelIds],
@@ -327,7 +327,7 @@ export class SlackChannelController {
     signal: AbortSignal,
   ): Disposable {
     const runtime = new SlackSocketRuntime({
-      webSockets: this.#context.webSockets,
+      webSockets: this.#context.capability("borg.webSockets", "^1"),
       rest: session.rest,
       ingest,
       policy: {
@@ -340,7 +340,7 @@ export class SlackChannelController {
     session.runtime = runtime;
     let task: Disposable | undefined;
     try {
-      task = this.#context.runtime.spawn((taskSignal) =>
+      task = this.#context.capability("borg.runtime", "^1").spawn((taskSignal) =>
         runtime.run(AbortSignal.any([taskSignal, signal])),
       );
     } catch {
@@ -403,7 +403,7 @@ export default definePlugin({
   id: "borg.channel.slack",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "channels.register",

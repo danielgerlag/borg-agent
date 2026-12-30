@@ -4,11 +4,11 @@
 
 Chat, graphs, bots, models, channels, search, MCP, tools, and memory are plugins. They live in `plugins/`. They load through `@borg-agent/plugin-sdk` and talk on the one command/event bus. Bundled plugins and a future third-party plugin use the same loader. A feature that lands in `packages/kernel` is a bug.
 
-The kernel is the host. It owns process lifetime, trust, personas, the loop runtime, the tool pipeline, and the UI shell slots. It does not own product behavior.
+The kernel owns plugin lifecycle, trust, the loop runtime and the tool pipeline. A host owns process lifetime and chooses the optional services it supplies. The desktop host also owns the UI shell.
 
 If you want something a user can see, configure, or turn off, write a plugin. `docs/plugin-api.md` is the host catalog. `init-spec.md` is the product brief and the source of locked decisions.
 
-Personas and safety enforcement stay in the kernel because every plugin consumes them. That is the exception, not a license to grow chat or OpenAI inside `packages/kernel`.
+Safety enforcement stays in the kernel. The persona plugin supplies profile persistence and selection. See the [embedding guide](../packages/kernel/README.md) for headless startup and optional modules.
 
 ## Status and authority
 
@@ -26,7 +26,7 @@ The following are architectural constraints, not open design questions:
 4. Personas are kernel-owned and are consumed uniformly by chat, bots, graphs, MCP, and loops.
 5. The product is plugins. They execute in-process. Bundled and future third-party plugins use the same manifest, SDK, validation, and loader.
 6. Graphs are HiveMind-inspired workflows renamed in code and UI. `borg.graphs` owns a custom graph engine and must not depend on LangGraph.
-7. The one kernel agentic-loop runtime may use LangGraph internally for ReAct/CodeAct if evaluation in Slice 3 shows a net benefit.
+7. ReAct, CodeAct and contributed strategies share one kernel dispatch path.
 8. The renderer stack is SolidJS, Vite, Tailwind, Kobalte, lucide-solid, CodeMirror, and Cytoscape.
 9. TypeScript is strict throughout.
 10. A plugin cannot import another plugin's runtime. It uses host APIs, contributions, kernel schemas from `@borg-agent/contracts`, and another plugin's commands, events, and schemas only through that plugin's types-and-schemas `@borg/plugin-<name>/contract` subpath, declared as a package dependency.
@@ -43,17 +43,17 @@ Electron itself uses a main process and Chromium renderer/utility processes. “
 ```text
 Electron application
 │
-├─ main: Borg kernel
+├─ main: desktop host and embedded kernel
 │  ├─ boot, tray, windows, graceful shutdown
 │  ├─ plugin discovery, validation, activation, disposal
 │  ├─ contribution registry
 │  ├─ command/event bus
-│  ├─ personas, permissions, classifications
+│  ├─ permissions and classifications
 │  ├─ loop manager and run registry
 │  ├─ tool registry and invocation pipeline
-│  ├─ interactions, notifications, audit, cost
+│  ├─ interactions, notifications and audit
 │  ├─ config/store/secret facades
-│  ├─ communication, scheduling, workspace, sandbox, A2A, OAuth services
+│  ├─ workspace and optional desktop providers
 │  └─ active plugin main modules
 │
 ├─ preload: fixed, typed kernel bridge
@@ -148,7 +148,7 @@ Later bundled plugins get one directory each under `plugins/`. A plugin package 
 
 ## What the host keeps
 
-These kernel modules are the host. They are not the product. If a row's "not responsible for" column is the feature you want, that feature belongs in a plugin.
+The table covers both kernel services and adapters selected by the desktop. The desktop composition root is `packages/host-services/src/index.ts`. The channels, sandbox, graph, usage, A2A, persona and loop strategy packages expose trusted provider entry points. The desktop host also supplies network brokers and the scheduler. The kernel depends only on the interfaces in `packages/kernel/src/host-services.ts`.
 
 | Module | Responsibility | Explicitly not responsible for |
 |---|---|---|
@@ -180,7 +180,7 @@ These kernel modules are the host. They are not the product. If a row's "not res
 | `OAuthService` | PKCE loopback grants, refresh, and RFC 7009 revocation for plugins | Graph/Gmail protocol or mailbox identity |
 | `WindowTrayService` | window visibility, tray menu/counts, application quit | product feature state |
 
-Generic graph support in the kernel is limited to `GraphContributionRegistry`, `RunRegistry`, `WorkspaceService`, `SchedulerCore`, bus events, interactions, and store hooks. Definition validation, step scheduling, graph persistence shape, triggers, and designer behavior live in `borg.graphs`.
+The graphs plugin owns `GraphContributionRegistry`, definition validation, graph persistence, triggers and designer behavior. The kernel scopes contributions to the registering plugin and cleans them up on deactivation.
 
 ## Contracts and shared types
 
@@ -331,7 +331,7 @@ Kernel-defined v0 contribution types are:
 | `scheduler` | optional higher-level scheduling implementation on kernel timers |
 | `mcpClient` | MCP transport/catalog implementation |
 | `mcpApp` | session app resource/iframe implementation |
-| `a2aEndpoint` | persona/skill exposure metadata consumed by kernel A2A |
+| `a2aEndpoint` | persona/skill exposure metadata consumed by the A2A provider |
 | `command` / `event` | declaration/ownership metadata for bus contracts |
 
 `borg.graphs` defines the versioned extension points `borg.graphs.graphStep` and `borg.graphs.graphTrigger`. Their contribution APIs live in `@borg-agent/plugin-sdk` and the kernel's graph contribution registry, and graph definition and instance schemas live in `@borg/plugin-graphs/contract`; child plugins contribute through the registry without importing `borg.graphs`.
@@ -607,7 +607,7 @@ Same-plugin main/UI communication still uses public commands/events. A plugin ca
 
 ## Personas
 
-The kernel persists and validates personas through `PersonaService`. The v0 model is:
+The persona plugin persists and validates profiles through `PersonaService`. The model includes these fields.
 
 ```ts
 interface Persona {
@@ -620,7 +620,7 @@ interface Persona {
   promptTemplates: { id: string; name: string; prompt: string }[];
   allowedTools: string[];        // exact IDs/globs, "*" means all
   mcpServers: McpServerConfig[];
-  loopStrategy: "react" | "code-act";
+  loopStrategy: string; // built-in or registered strategy id
   toolExecutionMode: "sequential-partial" | "sequential-full" | "parallel";
   skillIds: string[];
   contextMapStrategy?: "general" | "code" | "advanced";
@@ -671,20 +671,9 @@ Plugins that need a non-agent auxiliary completion use `ctx.models.complete` wit
 
 Closing the laptop lid suspends Electron. A loop that lives only in `LoopManager` stops with it. Unattended runs therefore execute in a headless `borg-runtime` process on a worker the user owns: a local detached child for the protocol proof, an Azure VM, or a Kubernetes Job. The desktop plugin `borg.remote` provisions the worker, writes a `RemoteRunSpec`, and later reads `status.json`. Local spawn sets `ELECTRON_RUN_AS_NODE=1` so the Electron binary runs the CLI as Node. Azure status goes to a user-owned storage account. Kubernetes Jobs mount the spec ConfigMap. Specs set `unattended: true` and only `tools.echo` or `filesystem.read`. Borg does not operate a hosted relay.
 
-The public strategy boundary is:
+Register a `LoopStrategyContribution` through `ctx.capability("borg.loopStrategies", "^1")`. Its hooks can supply extra context, wrap guarded model and tool calls, observe completed turns and summarize discarded messages. Only the host can enable a code parser. The kernel owns the scanner and approval pipeline, dispatch, cancellation and result delivery. See [loop strategies and context](../packages/kernel/README.md#loop-strategies-and-context) for selection and budgets.
 
-```ts
-interface LoopStrategy {
-  readonly id: "react" | "code-act";
-  run(context: LoopStrategyContext, signal: AbortSignal): AsyncIterable<LoopEvent>;
-}
-```
-
-`LoopStrategyContext` exposes the selected provider through kernel adapters, conversation/prompt input, available tool definitions, structured-output schema, budgets, and a callback to the kernel tool pipeline. It never exposes plugin tool handlers directly.
-
-ReAct is required in Slice 3. CodeAct can be a stub until Slice 11. LangGraph may be used behind this interface only if it works cleanly in Electron main, does not leak into SDK contracts, and replaces rather than duplicates loop state. There must never be a LangGraph-backed loop beside an unrelated home-grown product loop.
-
-Loop events include run state, model start/token/end, tool-call arguments/start/result, interaction wait, compaction, usage, final output, cancellation, and failure. Provider chunks do not enter this stream. A `model_token` event means the completed output passed kernel policy and is safe to display.
+Loop events include run state, model start/token/end, tool-call arguments/start/result, interaction wait, usage, final output, cancellation, and failure. Provider chunks do not enter this stream. A `model_token` event means the completed output passed kernel policy and is safe to display.
 
 Chat, bot, graph-agent, scanner-assisted, context-map-assisted, and A2A callers all use this manager or the auxiliary no-tool model API.
 
@@ -727,13 +716,7 @@ Plugins cannot execute another plugin's tool through imports or a handler refere
 tool_approval | classification | human_input
 ```
 
-Creating an interaction is kind-restricted:
-
-- only kernel safety code may request `tool_approval` or `classification`;
-- `human_input` may be requested only by the active `borg.feedback.ask` command handler while handling that command, with `interactions.request:human_input` declared;
-- all other plugins and features invoke `borg.feedback.ask` or the `feedback.ask` tool.
-
-The permission alone is insufficient without the command operation context. Plugins may receive scoped list/subscribe/respond capabilities needed by their renderer, but those do not grant creation rights. This preserves one human-input path, including feedback settings and requested/resolved events, without placing ask-user behavior in the kernel.
+Only kernel safety code can request `tool_approval` or `classification`. A plugin may request `human_input` while handling its own active command if it declares `interactions.request:human_input`. Most plugins use `borg.feedback.ask` or the `feedback.ask` tool for the shared feedback settings and events. Renderer response permissions grant no creation rights.
 
 Each record has:
 
@@ -859,9 +842,9 @@ feature/tool
 
 `WebSocketService` is the only plugin WebSocket path. It checks `network:websocket`, accepts only credential-free `ws:` or `wss:` URLs, binds every connection to plugin deactivation, limits concurrent connections, outbound queue depth, and frame size, and emits redacted lifecycle audit records. It normalizes host callbacks behind a generation-safe disposable connection so stale transport events cannot outlive plugin ownership.
 
-`TlsService` is the only plugin path to outbound TLS. It is a sibling of `NetworkService` and `WebSocketService`, not an extension of either. A plugin that declared `network:tls` calls `ctx.tls.connect({ host, port })` and receives a disposable Web Streams duplex of `Uint8Array` after a TLS 1.2+ handshake. The kernel owns DNS, TCP, SNI, system-CA verification, the per-plugin socket cap, and `abortOwned` teardown. Connect options carry no credentials, no `rejectUnauthorized`, and no listen/STARTTLS/plaintext TCP API.
+`TlsService` is the only plugin path to outbound TLS. It is a sibling of `NetworkService` and `WebSocketService`, not an extension of either. A plugin that declared `network:tls` calls `ctx.capability("borg.tls", "^1").connect({ host, port })` and receives a disposable Web Streams duplex of `Uint8Array` after a TLS 1.2+ handshake. The kernel owns DNS, TCP, SNI, system-CA verification, the per-plugin socket cap, and `abortOwned` teardown. Connect options carry no credentials, no `rejectUnauthorized`, and no listen/STARTTLS/plaintext TCP API.
 
-`OAuthService` is the only plugin path to OAuth authorization-code grants. It is a sibling of `TlsService`, `NetworkService`, and `WebSocketService`. A plugin that declared `oauth.connect` calls `ctx.oauth.connect({ clientId, authorizationEndpoint, tokenEndpoint, scopes })`, then `snapshot` / `accessToken` / `disconnect`. The kernel owns PKCE S256, an ephemeral `127.0.0.1:0` loopback listener advertised as `http://{loopbackHost}:{port}/`, Host-header matching, one-shot code capture, token HTTPS (`redirect: "error"`), single-flight refresh with 120s skew, and vault storage under `SecretFacade` namespace `system.oauth` keyed by plugin id. There is one grant per plugin. Connect fails closed without a refresh token. `abortOwned` cancels an in-flight connect and does not delete a grant that already landed. Disconnect best-effort RFC 7009 revokes, then deletes the vault. Audit records origins and outcomes, never tokens. Plugins learn mailbox identity from Graph or Gmail `/me`; the kernel snapshot has `connected` and optional `expiresAt` only.
+`OAuthService` is the only plugin path to OAuth authorization-code grants. It is a sibling of `TlsService`, `NetworkService`, and `WebSocketService`. A plugin that declared `oauth.connect` calls `ctx.capability("borg.oauth", "^1").connect({ clientId, authorizationEndpoint, tokenEndpoint, scopes })`, then `snapshot` / `accessToken` / `disconnect`. The kernel owns PKCE S256, an ephemeral `127.0.0.1:0` loopback listener advertised as `http://{loopbackHost}:{port}/`, Host-header matching, one-shot code capture, token HTTPS (`redirect: "error"`), single-flight refresh with 120s skew, and vault storage under `SecretFacade` namespace `system.oauth` keyed by plugin id. There is one grant per plugin. Connect fails closed without a refresh token. `abortOwned` cancels an in-flight connect and does not delete a grant that already landed. Disconnect best-effort RFC 7009 revokes, then deletes the vault. Audit records origins and outcomes, never tokens. Plugins learn mailbox identity from Graph or Gmail `/me`; the kernel snapshot has `connected` and optional `expiresAt` only.
 
 ## Graphs plugin
 
@@ -973,9 +956,9 @@ Each is implemented by its named plugin contribution. Setup/config UI ships with
 
 Web search is two ordinary tool plugins, `borg.search.tavily` and `borg.search.brave`. There is no `SearchFacade` and no `searchProvider` contribution kind. Each plugin registers `tavily.search` or `brave.search` only while `enabled` is true and an API key is stored. HTTP JSON is parsed at the plugin client boundary into `webSearchOutputSchema`. Tool metadata is `approval: "ask"`, `outputProvenance: "external"`, and `channelCapacity: "public"`. Production Tavily is `POST https://api.tavily.com/search`. Production Brave is `GET https://api.search.brave.com/res/v1/web/search` with `X-Subscription-Token`. `BORG_TAVILY_ENDPOINT` and `BORG_BRAVE_ENDPOINT` override those URLs only when `BORG_E2E=1` and the host is loopback.
 
-`borg.channel.imap` is a `private` channel adapter. It registers when enabled with host, username, and a stored password. `start()` always installs ingest so `borg.channel.imap.inject` works without a mailbox. When `ctx.tls` is available the plugin also opens implicit TLS (port 993 by default) and speaks LOGIN, SELECT, IDLE or CHECK, FETCH, and APPEND on that duplex. A failed TLS connect is logged; the adapter stays registered; inject remains. STARTTLS on 143 and a generic `SocketService` are not in this slice.
+`borg.channel.imap` is a `private` channel adapter. It registers when enabled with host, username, and a stored password. `start()` always installs ingest so `borg.channel.imap.inject` works without a mailbox. When `ctx.capability("borg.tls", "^1")` is available the plugin also opens implicit TLS (port 993 by default) and speaks LOGIN, SELECT, IDLE or CHECK, FETCH, and APPEND on that duplex. A failed TLS connect is logged; the adapter stays registered; inject remains. STARTTLS on 143 and a generic `SocketService` are not in this slice.
 
-`borg.channel.m365` and `borg.channel.google` are `private` mail channel adapters on kernel `OAuthService`, and they register calendar, Drive, and contacts.search tools on the same plugins while `snapshot().connected`. Each registers the channel when enabled with a public native/desktop client id so inject works without a mailbox. Live inbox polling starts only while connected. `send` throws if disconnected; there is no fake receipt. Destinations are the connected mailbox plus `allowedRecipients` (max 64). Graph is pinned to `https://graph.microsoft.com` for mail, `calendarView`/`events`, Drive search/items, and GET `/v1.0/me/contacts`. Gmail is pinned to `https://gmail.googleapis.com`; Calendar and Drive use `https://www.googleapis.com` with allowlisted `/calendar/v3/calendars/primary/events` and `/drive/v3/files` paths only. Contacts search uses the People API origin `https://people.googleapis.com` for GET `/v1/people/me/connections` and GET `/v1/people:searchContacts` only. Auth endpoints are plugin constants. Extra OAuth scopes are Microsoft `Calendars.ReadWrite`, `Files.Read`, and `Contacts.Read`, and Google `calendar.events`, `drive.readonly`, and `contacts.readonly`. Expanding those scopes requires Disconnect then Connect (`prompt=consent`). Settings order is Microsoft 365 47 and Google 48. STARTTLS, IMAP XOAUTH2, SMTP, and Drive write are out of scope.
+`borg.channel.m365` and `borg.channel.google` are `private` mail channel adapters on host `OAuthService`, and they register calendar, Drive, and contacts.search tools on the same plugins while `snapshot().connected`. Each registers the channel when enabled with a public native/desktop client id so inject works without a mailbox. Live inbox polling starts only while connected. `send` throws if disconnected; there is no fake receipt. Destinations are the connected mailbox plus `allowedRecipients` (max 64). Graph is pinned to `https://graph.microsoft.com` for mail, `calendarView`/`events`, Drive search/items, and GET `/v1.0/me/contacts`. Gmail is pinned to `https://gmail.googleapis.com`; Calendar and Drive use `https://www.googleapis.com` with allowlisted `/calendar/v3/calendars/primary/events` and `/drive/v3/files` paths only. Contacts search uses the People API origin `https://people.googleapis.com` for GET `/v1/people/me/connections` and GET `/v1/people:searchContacts` only. Auth endpoints are plugin constants. Extra OAuth scopes are Microsoft `Calendars.ReadWrite`, `Files.Read`, and `Contacts.Read`, and Google `calendar.events`, `drive.readonly`, and `contacts.readonly`. Expanding those scopes requires Disconnect then Connect (`prompt=consent`). Settings order is Microsoft 365 47 and Google 48. STARTTLS, IMAP XOAUTH2, SMTP, and Drive write are out of scope.
 
 `borg.coinbase` is the HiveMind Coinbase trading connector. It is not a communication channel. It registers `coinbase.trading.*` tools only while enabled with a CDP key name and a stored EC private key. HTTP is pinned to `https://api.coinbase.com` or `https://api-sandbox.coinbase.com` with an allowlisted Advanced Trade and v2 transaction path set. Auth is a per-request ES256 CDP JWT. `create_order` and `send_crypto` require approval. Settings order is 50.
 
@@ -1235,7 +1218,7 @@ Slice 3 installs one small kernel-owned ReAct runtime rather than adding LangGra
 
 The Slice 3 tool pipeline enforces canonical registration, caller host permissions, kernel-owned per-run allowlists, Zod input/output contracts, `auto | ask | deny` policy, kernel approval interactions, abort propagation, and JSON-safe results. Callers cannot replace a run's allowlist. Tool and run-policy registrations carry revocation signals, are revalidated after approval and execution, and cancel pending approvals when removed. Approval prompts identify the tool without copying raw arguments into the shell; the owner-only loop event stream still carries validated JSON arguments for trace rendering. Classification is the explicit `unlabeled` baseline for this slice; scanners, destination policy, sandboxes, and audit records thicken the same pipeline in later slices instead of creating another executor.
 
-`InteractionService` owns the main-process queue, first-response-wins resolution, form-specific validation, timeout/abort behavior, subscriptions, tray counts, and shutdown cancellation. Only kernel code can create safety interactions. The host grants `human_input` creation only to a plugin with `interactions.request:human_input` while its `borg.feedback.ask` command handler is active, tracked with async operation context. The shell always renders `tool_approval` and `classification`; `borg.feedback` contributes the only `human_input` renderer and pending-questions widget.
+`InteractionService` owns the main-process queue, first-response-wins resolution, form-specific validation, timeout/abort behavior, subscriptions, tray counts, and shutdown cancellation. Only kernel code can create safety interactions. The host grants `human_input` creation only to a plugin with `interactions.request:human_input` while its own command handler is active, tracked with async operation context. The shell always renders `tool_approval` and `classification`; `borg.feedback` contributes the only `human_input` renderer and pending-questions widget.
 
 The bundled Slice 3 plugins use normal discovery and lifecycle paths:
 
@@ -1263,7 +1246,7 @@ Slice 4 verification covers persona persistence/default integrity, prompt and mo
 
 ## Slice 6 implementation record
 
-Slice 6 extends `SchedulerCore` instead of adding a second timer service. One-shot deadlines stay owner-scoped. Cron expressions compute the next UTC minute, reuse the same arm/cancel path, and re-register after each fire unless cancelled. Run-log subscribers receive `started`, `completed`, and `failed` records for both once and cron work. Plugins reach cron through `ctx.scheduler.scheduleCron` behind `scheduler.manage`.
+Slice 6 extends `SchedulerCore` instead of adding a second timer service. One-shot deadlines stay owner-scoped. Cron expressions compute the next UTC minute, reuse the same arm/cancel path, and re-register after each fire unless cancelled. Run-log subscribers receive `started`, `completed`, and `failed` records for both once and cron work. Plugins reach cron through `ctx.capability("borg.scheduler", "^1").scheduleCron` behind `scheduler.manage`.
 
 `LoopManager.countLive(ownerPluginId?)` is the tray's occupancy query. `Running tasks` is every live loop. `Running bots` is live loops owned by `borg.bots`. Ownership stays inside the loop manager and does not appear on `LoopRunSnapshot`. `RunRegistry` remains documented future work. Graph instance counts stay on the graphs Flight Deck widget.
 
@@ -1297,21 +1280,21 @@ All model paths now use `ModelGateway`. The gateway scans canonical input, check
 
 ## Slice 10 implementation record
 
-Slice 10 adds semantic memory recall without graph entity APIs. `MemoryFacade` selects one `memoryProvider`. `ctx.memory` registers that provider (`memory.provide`) and exposes `write` / `retrieve` (`memory.write`, `memory.read`). `PromptAssembler.assemble` is async. It injects kernel section `kernel.memory` (order 200) by calling `MemoryFacade.retrieve`, using the current user prompt when present and otherwise the session id. `borg.memory.knowledge` persists records through `context.store` and does not register a prompt slot. Retrieve ranking is case-insensitive substring and token overlap over stored texts; there is no sqlite-vec.
+Slice 10 adds semantic memory recall without graph entity APIs. `MemoryFacade` selects one `memoryProvider`. `ctx.capability("borg.memory", "^1")` registers that provider (`memory.provide`) and exposes `write` / `retrieve` (`memory.write`, `memory.read`). `PromptAssembler.assemble` is async. It injects kernel section `kernel.memory` (order 200) by calling `MemoryFacade.retrieve`, using the current user prompt when present and otherwise the session id. `borg.memory.knowledge` persists records through `context.store` and does not register a prompt slot. Retrieve ranking is case-insensitive substring and token overlap over stored texts; there is no sqlite-vec.
 
 `borg.context-map` contributes prompt slot `borg.context-map.workspace` (order 300). Loop assembly binds the loop owner's `listFiles` onto `PromptSlotContext.workspace`. The slot omits when that handle is missing. `WorkspaceService.listFiles` stays owner-scoped.
 
-`borg.chat` writes accepted user text through `ctx.memory.write` after `loops.start` so the current assemble cannot recall that same turn. A failed or missing memory write is logged and does not fail the chat turn. Host permissions are `memory.read`, `memory.write`, and `memory.provide`.
+`borg.chat` writes accepted user text through `ctx.capability("borg.memory", "^1").write` after `loops.start` so the current assemble cannot recall that same turn. A failed or missing memory write is logged and does not fail the chat turn. Host permissions are `memory.read`, `memory.write`, and `memory.provide`.
 
 ## Slice 11 implementation record
 
-Slice 11 adds `SandboxFactory` with kinds `os`, `uv`, and `node`. Runs use `cwd` at a real directory root, a scrubbed environment, and `shell: false`. Node writes source under the root and spawns `process.execPath` with `--permission` filesystem allows limited to that root. uv is injected in tests so CI does not require a host install. `ctx.sandbox.run` requires `sandbox.run`. `borg.tools.core` adds `code.run` and `shell.exec`, which execute inside the factory using the session workspace as the root.
+Slice 11 adds `SandboxFactory` with kinds `os`, `uv`, and `node`. Runs use `cwd` at a real directory root, a scrubbed environment, and `shell: false`. Node writes source under the root and spawns `process.execPath` with `--permission` filesystem allows limited to that root. uv is injected in tests so CI does not require a host install. `ctx.capability("borg.sandbox", "^1").run` requires `sandbox.run`. `borg.tools.core` adds `code.run` and `shell.exec`, which execute inside the factory using the session workspace as the root.
 
 `LoopManager` accepts persona `loopStrategy` `code-act`. That path still uses the same run IDs, pause points, and `ModelGateway`. Each turn either runs a fenced javascript/python block in the sandbox or treats unfenced content as the final answer. LangGraph is not used.
 
 ## Slice 12 implementation record
 
-Slice 12 adds remaining HiveMind-parity plugins on the existing kernel. `A2AService` lives in `packages/kernel`. Search, IMAP, and appearance stay plugins. There is no extra `llmProvider`, `SearchFacade`, `HttpServerService`, or `ThemeService`. Slice 12 shipped without OAuth; kernel `OAuthService` plus `borg.channel.m365` and `borg.channel.google` are a follow-on.
+Slice 12 adds remaining HiveMind-parity plugins on the existing kernel. `A2AService` lives in `plugins/a2a`. Search, IMAP, and appearance stay plugins. There is no extra `llmProvider`, `SearchFacade`, `HttpServerService`, or `ThemeService`. Slice 12 shipped without OAuth; host `OAuthService` plus `borg.channel.m365` and `borg.channel.google` are a follow-on.
 
 `borg.search.tavily` and `borg.search.brave` contribute ask-approved search tools. `borg.a2a` stores enabled/port/personaId and a Flight Deck widget. `borg.channel.imap` copies mock inject plus Discord enable-when-configured, and can speak IMAP over kernel `TlsService` implicit TLS while inject stays for tests. `borg.themes` writes `theme: "dark" | "light"` and the UI plugin sets `document.documentElement.dataset.theme`. Light tokens live on `:root[data-theme="light"]` in the shell stylesheet. Dark remains the default.
 

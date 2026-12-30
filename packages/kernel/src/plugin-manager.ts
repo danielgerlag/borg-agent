@@ -1,3 +1,4 @@
+import type { HostServices } from "./host-services";
 import {
   isKernelOnlyEvent,
   type CommandDefinition,
@@ -6,6 +7,9 @@ import {
   type ParentExecutionGrant,
 } from "@borg-agent/contracts";
 import {
+  CapabilityError,
+  checkCapabilityVersion,
+  type PluginCapabilities,
   pluginManifestSchema,
   type BorgPluginManifest,
   type Disposable,
@@ -17,21 +21,16 @@ import {
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { CommandEventBus } from "./command-event-bus";
-import type { CommunicationService } from "./communication-service";
-import type { CostLedger } from "./cost-ledger";
 import type { ExecutionSecurityService } from "./execution-security";
 import { satisfiesBorgEngine } from "./engine-range";
 import { PluginLoadError } from "./errors";
-import type { GraphContributionRegistry } from "./graph-contribution-registry";
 import type { InteractionService } from "./interaction-service";
 import type { LoopManager } from "./loop-manager";
 import type { MemoryFacade } from "./memory-facade";
 import type { ModelGateway } from "./model-gateway";
 import type { NotificationService } from "./notification-service";
-import type { PersonaService } from "./persona-service";
 import type { SkillService } from "./skill-service";
 import type { PromptAssembler } from "./prompt-assembler";
-import type { SchedulerCore } from "./scheduler-core";
 import type { ScannerRegistry } from "./scanner-registry";
 import type {
   ConfigFacade,
@@ -39,14 +38,7 @@ import type {
   SecretFacade,
   StoreFacade,
 } from "./persistence";
-import type { NetworkService } from "./network-service";
-import type { ProcessSupervisor } from "./process-supervisor";
-import type { SandboxFactory } from "./sandbox-factory";
 import type { ToolService } from "./tool-service";
-import type { TlsService } from "./tls-service";
-import type { OAuthService } from "./oauth-service";
-import type { WebSocketService } from "./websocket-service";
-import type { A2AService } from "./a2a-service";
 import type { WorkspaceService } from "./workspace-service";
 import {
   PLUGIN_ENABLEMENT_NAMESPACE,
@@ -61,6 +53,38 @@ export type PluginStatus =
   | "deactivating"
   | "disabled"
   | "failed";
+
+const optionalServices: Partial<Record<keyof PluginCapabilities, keyof HostServices>> = {
+  cost: "costs", personas: "personas", sandbox: "sandbox", graphs: "graphContributions",
+  scheduler: "scheduler", process: "processes", http: "http", channels: "channels",
+  webSockets: "webSockets", tls: "tls", oauth: "oauth", a2a: "a2a",
+};
+
+const capabilityPermissions: Record<keyof PluginCapabilities, readonly string[]> = {
+  loopStrategies: ["loops.strategy"],
+  persistence: [],
+  executions: ["executions.manage"],
+  cost: ["cost.read"],
+  personas: ["personas.read", "personas.write"],
+  skills: ["personas.read", "personas.write"],
+  workspace: ["workspace.manage"],
+  memory: ["memory.read", "memory.write", "memory.provide"],
+  sandbox: ["sandbox.run"],
+  scanners: ["scanners.register"],
+  graphs: ["graphs.contribute", "graphs.readContributions"],
+  scheduler: ["scheduler.manage"],
+  runtime: ["runtime.background"],
+  process: ["subprocess:mcp"],
+  http: ["network:dynamic"],
+  channels: ["channels.register", "channels.send"],
+  webSockets: ["network:websocket"],
+  tls: ["network:tls"],
+  oauth: ["oauth.connect"],
+  a2a: ["a2a.read"],
+  window: ["window.show"],
+  dataDir: ["fs:pluginData"],
+  notify: ["notifications:send"],
+};
 
 export interface PluginSource {
   readonly manifest: unknown;
@@ -91,7 +115,7 @@ export interface ActivePluginMetadata {
   readonly contributes: PluginContributionDeclaration;
 }
 
-export interface PluginManagerOptions {
+export interface PluginManagerOptions extends HostServices {
   readonly shutdownTimeoutMs?: number;
   readonly config?: ConfigFacade;
   readonly store?: StoreFacade;
@@ -103,23 +127,11 @@ export interface PluginManagerOptions {
   readonly executions?: ExecutionSecurityService;
   readonly loops?: LoopManager;
   readonly interactions?: InteractionService;
-  readonly costs?: CostLedger;
-  readonly personas?: PersonaService;
   readonly skills?: SkillService;
   readonly prompts?: PromptAssembler;
   readonly memory?: MemoryFacade;
   readonly workspaces?: WorkspaceService;
-  readonly graphContributions?: GraphContributionRegistry;
-  readonly scheduler?: SchedulerCore;
-  readonly processes?: ProcessSupervisor;
-  readonly sandbox?: SandboxFactory;
-  readonly http?: NetworkService;
   readonly scanners?: ScannerRegistry;
-  readonly channels?: CommunicationService;
-  readonly webSockets?: WebSocketService;
-  readonly tls?: TlsService;
-  readonly oauth?: OAuthService;
-  readonly a2a?: A2AService;
   readonly showWindow?: () => void;
   executionResultFlow?(
     pluginId: string,
@@ -456,7 +468,7 @@ export class PluginManager {
         }
         return this.#options.persistence;
       };
-      const requirePersonas = (): PersonaService => {
+      const requirePersonas = (): NonNullable<HostServices["personas"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.personas) {
@@ -496,7 +508,7 @@ export class PluginManager {
         }
         return this.#options.memory;
       };
-      const requireSandbox = (): SandboxFactory => {
+      const requireSandbox = (): NonNullable<HostServices["sandbox"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.sandbox) {
@@ -544,7 +556,7 @@ export class PluginManager {
         }
         return this.#options.interactions;
       };
-      const requireScheduler = (): SchedulerCore => {
+      const requireScheduler = (): NonNullable<HostServices["scheduler"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.scheduler) {
@@ -552,7 +564,7 @@ export class PluginManager {
         }
         return this.#options.scheduler;
       };
-      const requireGraphContributions = (): GraphContributionRegistry => {
+      const requireGraphContributions = (): NonNullable<HostServices["graphContributions"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.graphContributions) {
@@ -560,7 +572,7 @@ export class PluginManager {
         }
         return this.#options.graphContributions;
       };
-      const requireProcesses = (): ProcessSupervisor => {
+      const requireProcesses = (): NonNullable<HostServices["processes"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.processes) {
@@ -568,7 +580,7 @@ export class PluginManager {
         }
         return this.#options.processes;
       };
-      const requireHttp = (): NetworkService => {
+      const requireHttp = (): NonNullable<HostServices["http"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.http) {
@@ -584,7 +596,7 @@ export class PluginManager {
         }
         return this.#options.scanners;
       };
-      const requireChannels = (): CommunicationService => {
+      const requireChannels = (): NonNullable<HostServices["channels"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.channels) {
@@ -592,7 +604,7 @@ export class PluginManager {
         }
         return this.#options.channels;
       };
-      const requireWebSockets = (): WebSocketService => {
+      const requireWebSockets = (): NonNullable<HostServices["webSockets"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.webSockets) {
@@ -600,7 +612,7 @@ export class PluginManager {
         }
         return this.#options.webSockets;
       };
-      const requireTls = (): TlsService => {
+      const requireTls = (): NonNullable<HostServices["tls"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.tls) {
@@ -608,7 +620,7 @@ export class PluginManager {
         }
         return this.#options.tls;
       };
-      const requireOauth = (): OAuthService => {
+      const requireOauth = (): NonNullable<HostServices["oauth"]> => {
         assertContextActive();
         assertOrdinaryContext();
         if (!this.#options.oauth) {
@@ -635,7 +647,7 @@ export class PluginManager {
         await config.get(manifest.id);
       }
 
-      context = {
+      const services: Omit<PluginContext, "capability"> & PluginCapabilities = {
         pluginId: manifest.id,
         signal: controller.signal,
         host: {
@@ -1016,6 +1028,13 @@ export class PluginManager {
             );
           },
         },
+        loopStrategies: {
+          register: (strategy) => {
+            assertPermission("loops.strategy");
+            assertContribution("loopStrategy");
+            return stage(() => requireLoops().registerStrategy(manifest.id, strategy));
+          },
+        },
         loops: {
           start: async (input) => {
             assertPermission("loops.start");
@@ -1070,13 +1089,12 @@ export class PluginManager {
             assertPermission("interactions.request:human_input");
             const operation = this.#operationContext.getStore();
             if (
-              manifest.id !== "borg.feedback" ||
               operation?.pluginId !== manifest.id ||
-              operation.commandId !== "borg.feedback.ask" ||
+              !commandIds.has(operation.commandId) ||
               !operation.active
             ) {
               throw new Error(
-                `Plugin ${manifest.id} may request human input only while handling borg.feedback.ask`,
+                `Plugin ${manifest.id} may request human input only while handling its own active command`,
               );
             }
             const wait = requireInteractions().requestHumanInput(
@@ -1596,15 +1614,10 @@ export class PluginManager {
         },
         a2a: {
           snapshot: () => {
-            const service = this.#options.a2a;
-            if (!service) {
-              return {
-                enabled: false,
-                listening: false,
-                port: 8_733,
-              };
-            }
-            return service.snapshot();
+            assertContextActive();
+            assertPermission("a2a.read");
+            if (!this.#options.a2a) throw new Error("A2A service is unavailable");
+            return this.#options.a2a.snapshot();
           },
         },
         window: {
@@ -1715,6 +1728,43 @@ export class PluginManager {
             assertOrdinaryContext();
             return stage(() => this.bus.on(manifest.id, event, handler));
           },
+        },
+      };
+
+      context = {
+        pluginId: services.pluginId,
+        signal: services.signal,
+        bus: services.bus,
+        config: services.config,
+        store: services.store,
+        secrets: services.secrets,
+        tools: services.tools,
+        models: services.models,
+        loops: services.loops,
+        interactions: services.interactions,
+        prompts: services.prompts,
+        logger: services.logger,
+        host: services.host,
+        capability: <K extends keyof PluginCapabilities>(id: `borg.${K}`, range: string) => {
+          assertContextActive();
+          const key = id.slice(5) as K;
+          if (!id.startsWith("borg.") || !Object.hasOwn(capabilityPermissions, key)) {
+            throw new CapabilityError(id, "unavailable", "unknown service");
+          }
+          const required = capabilityPermissions[key];
+          if (key === "persistence") {
+            if (!contributionKinds.has("configStore") && !contributionKinds.has("secretStore")) {
+              throw new CapabilityError(id, "permission", "requires a storage contribution");
+            }
+          } else if (!required.some((permission) => permissions.has(permission))) {
+            throw new CapabilityError(id, "permission", `requires ${required.join(" or ")}`);
+          }
+          checkCapabilityVersion(id, range);
+          const service = optionalServices[key];
+          if (service && !this.#options[service]) {
+            throw new CapabilityError(id, "unavailable", "host did not install this service");
+          }
+          return services[key];
         },
       };
 

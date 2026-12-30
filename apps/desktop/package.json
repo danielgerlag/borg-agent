@@ -52,7 +52,8 @@
     "@borg/ui-kit": "workspace:*",
     "lucide-solid": "^1.34.0",
     "solid-js": "^1.9.15",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "@borg/host-services": "workspace:*"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

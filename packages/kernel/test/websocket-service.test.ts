@@ -3,7 +3,7 @@ import {
   WebSocketService,
   type WebSocketLike,
   type WebSocketServiceOptions,
-} from "../src/websocket-service";
+} from "../../host-services/src/websocket-service";
 
 const CONNECTING = 0;
 const OPEN = 1;

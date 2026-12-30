@@ -27,7 +27,7 @@ describe("hello world distribution", () => {
     expect(helloWorldDistribution.id).toBe("borg.hello-world");
     expect(helloWorldDistribution.name).toBe("Hello world");
     expect(helloWorldDistribution.version).toBe("0.1.0");
-    expect(helloWorldDistribution.kernel).toBe("^0.1.0");
+    expect(helloWorldDistribution.kernel).toBe("^0.2.0");
     expect(satisfiesBorgEngine(helloWorldDistribution.kernel, KERNEL_API_VERSION)).toBe(true);
     const ids = helloWorldDistribution.plugins.map((plugin) => plugin.id);
     expect(ids).toEqual([...harnessPluginIds]);

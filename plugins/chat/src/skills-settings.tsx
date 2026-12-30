@@ -10,7 +10,7 @@ import {
   chatSkillsPreview,
   chatSkillsSetSources,
 } from "./contract";
-import type { PluginUiContext } from "@borg-agent/plugin-sdk";
+import type { PluginUiContext } from "@borg-agent/plugin-sdk/desktop";
 import { Button, Checkbox, Dialog, Panel, TextField } from "@borg/ui-kit";
 import { LoaderCircle, Plus, Trash2 } from "lucide-solid";
 import {

@@ -1,8 +1,8 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { a2aGetStatus } from "../src/contract";
 import {
   createTestHarness,
   type PluginBus,
-  type PluginContext,
 } from "@borg-agent/plugin-sdk";
 import a2aPlugin from "../src/main";
 
@@ -35,8 +35,9 @@ export function createA2AHarness() {
     on: () => ({ dispose: () => undefined }),
   } as unknown as PluginBus;
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.a2a",
+    a2a: { snapshot: () => ({ listening: false, enabled: false, port: 8733 }) },
     signal: new AbortController().signal,
     bus,
     config: {
@@ -52,7 +53,7 @@ export function createA2AHarness() {
         throw new Error("Sandbox runs are unused");
       },
     },
-  } as unknown as PluginContext;
+  });
 
   return {
     context,

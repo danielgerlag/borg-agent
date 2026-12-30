@@ -47,7 +47,7 @@ Hello's manifest, `plugins/hello/borg.plugin.json`:
   "id": "borg.hello",
   "version": "0.1.0",
   "engines": {
-    "borg": "^0.1.0"
+    "borg": "^0.2.0"
   },
   "main": "@borg/plugin-hello/main",
   "ui": "@borg/plugin-hello/ui",
@@ -77,7 +77,7 @@ export default definePlugin({
   id: "borg.hello",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["notifications:send", "ui.flightDeck", "ui.settings"],
   contributes: {
@@ -100,13 +100,16 @@ export default definePlugin({
 1. `pluginManifestSchema.safeParse` must succeed. A bad manifest throws `Plugin manifest did not match the Borg manifest schema`.
 2. A contributed event id for which `isKernelOnlyEvent` is true throws `Event <id> is reserved by the kernel`. `KERNEL_ONLY_EVENT_IDS` in `packages/contracts/src/index.ts` contains `channelInboundMessage`.
 3. Discovering an id that already has a record other than `disabled` throws `Plugin <id> was discovered twice`.
-4. `satisfiesBorgEngine(manifest.engines.borg, hostVersion)` must be true. `createKernel` passes `KERNEL_API_VERSION` (`0.1.0` in `packages/kernel/src/create-kernel.ts`) as `hostVersion`. A prerelease kernel version satisfies a range only when the range string contains `-` (`satisfiesBorgEngine` in `packages/kernel/src/engine-range.ts`). An unsatisfied range is stored as status `incompatible` and `loadMain` is not called.
+4. `satisfiesBorgEngine(manifest.engines.borg, hostVersion)` must be true. `createKernel` passes `KERNEL_API_VERSION` (`0.2.0` in `packages/kernel/src/create-kernel.ts`) as `hostVersion`. A prerelease kernel version satisfies a range only when the range string contains `-` (`satisfiesBorgEngine` in `packages/kernel/src/engine-range.ts`). An unsatisfied range is stored as status `incompatible` and `loadMain` is not called.
 5. `loadMain()` runs, and `definitionsAgree` must pass.
 6. `context.bus.handle` later requires the command id to be in `contributes.commands`. `context.bus.emit` requires the event id to be in `contributes.events`. Both checks live in `packages/kernel/src/command-event-bus.ts` and throw `did not declare command` or `did not declare event`. A second handler for the same command id throws `already handled`.
 
 Permission strings and contribution kinds are checked when a plugin calls the matching host method, not when the manifest is parsed. The strings `PluginManager` checks are listed under [Activation and PluginContext](#activation-and-plugincontext). UI registration strings are listed under [UI](#ui).
 
 ## Activation and PluginContext
+
+For optional services, request the API during activation, for example `const workspace = context.capability("borg.workspace", "^1")`. Use `workspace.allocate(sessionId)` with the `workspace.manage` permission. The [API reference](plugin-api.md) lists the service IDs and methods. Tests can pass `createFakePluginContext({ pluginId: plugin.id, workspace })` to `createTestHarness` and supply just the services they use.
+
 
 `PluginDefinition.activate` receives a `PluginContext` and may return nothing, a `Disposable`, or a promise of either. `deactivate` is optional. A `Disposable` is `{ dispose(): void | Promise<void> }` from `packages/plugin-sdk/src/index.ts`.
 
@@ -154,7 +157,7 @@ On deactivation, `PluginManager.deactivate` aborts the plugin signal, calls `def
 | `models.registerProvider` | `models.register` and contribution `llmProvider` |
 | `models.complete` | `models.complete` |
 | `loops.start`, `loops.get`, `loops.list`, `loops.pause`, `loops.resume`, `loops.cancel`, `loops.subscribe` | `loops.start`. `start` also records whether `tools.invoke` is present. |
-| `interactions.requestHumanInput` | `interactions.request:human_input`. The caller must be `borg.feedback` while it is handling `borg.feedback.ask`. |
+| `interactions.requestHumanInput` | `interactions.request:human_input`. The caller must be handling its own active command. |
 | `cost.summary`, `cost.subscribe` | `cost.read` |
 | `personas.get`, `personas.list`, `personas.getDefault` | `personas.read` |
 | `personas.setDefault`, `personas.create`, `personas.update`, `personas.archive` | `personas.write` |
@@ -180,7 +183,7 @@ On deactivation, `PluginManager.deactivate` aborts the plugin signal, calls `def
 | `window.show` | `window.show` |
 | `notify` | `notifications:send` |
 | `a2a.snapshot` | None. The context `PluginManager` builds always sets `a2a`. |
-| `dataDir` | The plugin data directory when `fs:pluginData` is present. Otherwise `""`. This is a presence check, not `assertPermission`. |
+| `dataDir` | The plugin data directory when `fs:pluginData` is present. |
 | `bus.handle` | The command id must be listed in `contributes.commands` |
 | `bus.invoke`, `bus.provides` | None |
 | `bus.emit` | The event id must be listed in `contributes.events`, and `isKernelOnlyEvent` must be false |
@@ -252,7 +255,7 @@ Locked decision 10 in `docs/architecture.md` states the same rule for authors. A
 
 ## UI
 
-Hello's renderer entry is `plugins/hello/src/ui.tsx`. It default-exports `defineUiPlugin`. The package export `./ui` points at `./src/ui.tsx`. The desktop dynamic-imports that source file.
+Hello's renderer entry is `plugins/hello/src/ui.tsx`. It uses `defineUiPlugin` from `@borg-agent/plugin-sdk/desktop`. The package export `./ui` points at `./src/ui.tsx`. The desktop dynamic-imports that source file.
 
 The widget calls `context.bus.invoke(helloGetStatus, {})`. Settings call `context.config.get`, `context.config.update`, and `context.notify`. Registration at the end of `activate` is:
 

@@ -5,14 +5,8 @@ import {
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_PERSONA_ID,
-  PersistenceRegistry,
-  PersonaService,
-  PromptAssembler,
-  SkillService,
-  StoreFacade,
-} from "../src";
+import { DEFAULT_PERSONA_ID, PersonaService } from "../../../plugins/personas/src/persona-service";
+import { PersistenceRegistry, PromptAssembler, SkillService, StoreFacade } from "../src";
 
 class MemoryConfigStore implements ConfigStoreProvider {
   readonly values = new Map<string, Map<string, JsonValue>>();

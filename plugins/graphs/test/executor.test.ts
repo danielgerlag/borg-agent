@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   executionIdSchema,
   modelOperationKeySchema,
@@ -156,7 +157,7 @@ function createGraphHarness(
   const registerExecutionScope = vi.fn(
     fixture.context.tools.registerExecutionScope,
   );
-  const context: PluginContext = {
+  const context: PluginContext = createFakePluginContext({
     ...fixture.context,
     executions: testExecutions,
     tools: {
@@ -167,7 +168,7 @@ function createGraphHarness(
       ...fixture.context.models,
       complete: modelsComplete,
     },
-  };
+  });
   return {
     ...fixture,
     context,

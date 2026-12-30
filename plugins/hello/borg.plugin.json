@@ -2,7 +2,7 @@
   "id": "borg.hello",
   "version": "0.1.0",
   "engines": {
-    "borg": "^0.1.0"
+    "borg": "^0.2.0"
   },
   "main": "@borg/plugin-hello/main",
   "ui": "@borg/plugin-hello/ui",

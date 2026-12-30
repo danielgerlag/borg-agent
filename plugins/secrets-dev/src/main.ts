@@ -177,7 +177,7 @@ export default definePlugin({
   id: "borg.secrets.dev",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "fs:pluginData",
@@ -192,10 +192,10 @@ export default definePlugin({
   },
   async activate(context) {
     const provider = new DevelopmentSecretStore(
-      path.join(context.dataDir, "secrets.json"),
+      path.join(context.capability("borg.dataDir", "^1"), "secrets.json"),
     );
     await provider.initialize();
-    context.persistence.registerSecretStore(provider);
+    context.capability("borg.persistence", "^1").registerSecretStore(provider);
     context.logger.warn(
       "Development secret storage is active; values are stored as local plaintext",
     );

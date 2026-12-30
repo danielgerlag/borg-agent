@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { personaSchema, type Persona } from "@borg-agent/contracts";
 import type {
   Disposable,
@@ -7,8 +8,8 @@ import type {
   PreparedToolCatalog,
   ToolProviderContribution,
 } from "@borg-agent/plugin-sdk";
-import { ProcessSupervisor } from "../../../packages/kernel/src/process-supervisor";
-import { NetworkService } from "../../../packages/kernel/src/network-service";
+import { ProcessSupervisor } from "../../sandbox/src/process-supervisor";
+import { NetworkService } from "../../../packages/host-services/src/network-service";
 
 type CommandHandler = (
   input: unknown,
@@ -78,7 +79,7 @@ export function createMcpHarness(options?: {
     },
   } as unknown as PluginBus;
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.mcp",
     signal: new AbortController().signal,
     bus,
@@ -185,7 +186,7 @@ export function createMcpHarness(options?: {
       },
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

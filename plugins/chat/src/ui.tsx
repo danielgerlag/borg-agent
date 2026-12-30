@@ -26,12 +26,8 @@ import {
   type ChatSession,
   type ChatUsage,
 } from "./contract";
-import {
-  defineUiPlugin,
-  type Disposable,
-  type EmbeddedContentRendererProps,
-  z,
-} from "@borg-agent/plugin-sdk";
+import { type Disposable, z } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin, type EmbeddedContentRendererProps } from "@borg-agent/plugin-sdk/desktop";
 import { Button, Collapsible, Panel, TextField } from "@borg/ui-kit";
 import {
   Bot,

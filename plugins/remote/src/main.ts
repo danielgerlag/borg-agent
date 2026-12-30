@@ -33,8 +33,8 @@ function resolveRuntimeCliPath(): string {
 function bindFetch(context: PluginContext): RemoteFetch {
   return (input, init) =>
     init === undefined
-      ? context.http.fetch(input)
-      : context.http.fetch(input, init);
+      ? context.capability("borg.http", "^1").fetch(input)
+      : context.capability("borg.http", "^1").fetch(input, init);
 }
 
 export function createRemoteOrchestrator(
@@ -53,7 +53,7 @@ export function createRemoteOrchestrator(
       "local",
       createLocalProvider({
         store: context.store,
-        dataDir: context.dataDir,
+        dataDir: context.capability("borg.dataDir", "^1"),
         cliPath: options?.cliPath ?? resolveRuntimeCliPath(),
         execPath: options?.execPath ?? process.execPath,
         spawnDetached: options?.spawnDetached ?? defaultSpawnDetached,
@@ -86,7 +86,7 @@ export default definePlugin({
   id: "borg.remote",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "ui.settings",

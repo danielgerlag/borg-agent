@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -8,7 +9,7 @@ import {
   type SandboxRunInput,
   type ToolContribution,
 } from "@borg-agent/plugin-sdk";
-import { SandboxFactory } from "../../../packages/kernel/src";
+import { SandboxFactory } from "../../sandbox/src/sandbox-factory";
 import {
   default as corePlugin,
   resolvePhysicalWorkspacePath,
@@ -51,7 +52,7 @@ describe("core filesystem tools", () => {
 
   it("registers and executes filesystem.read against its session workspace", async () => {
     const tools = new Map<string, ToolContribution>();
-    await corePlugin.activate({
+    await corePlugin.activate(createFakePluginContext({
       pluginId: "borg.tools.core",
       tools: {
         register: (tool: ToolContribution) => {
@@ -63,7 +64,7 @@ describe("core filesystem tools", () => {
           };
         },
       },
-    } as unknown as PluginContext);
+    } as unknown as PluginContext));
     const root = await mkdtemp(path.join(os.tmpdir(), "borg-tool-root-"));
     await writeFile(path.join(root, "note.txt"), "workspace content", "utf8");
     const read = tools.get("filesystem.read")!;
@@ -89,7 +90,7 @@ describe("core filesystem tools", () => {
   it("runs javascript in the sandbox and cannot write outside the root", async () => {
     const tools = new Map<string, ToolContribution>();
     const sandbox = new SandboxFactory();
-    await corePlugin.activate({
+    await corePlugin.activate(createFakePluginContext({
       pluginId: "borg.tools.core",
       tools: {
         register: (tool: ToolContribution) => {
@@ -98,7 +99,7 @@ describe("core filesystem tools", () => {
         },
       },
       sandbox: { run: (input: SandboxRunInput) => sandbox.run(input) },
-    } as unknown as PluginContext);
+    } as unknown as PluginContext));
     const root = await mkdtemp(path.join(os.tmpdir(), "borg-tool-code-"));
     const outside = path.join(
       path.dirname(root),

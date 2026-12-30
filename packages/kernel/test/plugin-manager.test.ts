@@ -23,38 +23,34 @@ import {
   z,
 } from "@borg-agent/plugin-sdk";
 import { describe, expect, it, vi } from "vitest";
+import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
+import { NetworkService } from "../../host-services/src/network-service";
+import { OAuthService } from "../../host-services/src/oauth-service";
+import { PersonaService } from "../../../plugins/personas/src/persona-service";
+import { ProcessSupervisor } from "../../../plugins/sandbox/src/process-supervisor";
+import { TlsService } from "../../host-services/src/tls-service";
 import {
   CommandEventBus,
   CommandInvocationError,
   ConfigFacade,
-  CostLedger,
   DurableModelCallJournal,
   ExecutionSecurityService,
   InteractionService,
   LoopManager,
   ModelGateway,
-  NetworkService,
-  OAuthService,
-  PersonaService,
   PluginManager,
   PersistenceRegistry,
   PLUGIN_ENABLEMENT_NAMESPACE,
   pluginEnablementSchema,
-  ProcessSupervisor,
   ScannerRegistry,
   satisfiesBorgEngine,
   SecretFacade,
   StoreFacade,
   ToolService,
   TrustAuthorizer,
-  TlsService,
   type PluginSource,
 } from "../src";
 
-// The kernel lets only borg.feedback request human input, and only while it
-// handles borg.feedback.ask (see PluginManager). It keys that rule on the ids
-// and never reads the feedback plugin's schemas, so these stand-ins carry the
-// ids without making the kernel package depend on a plugin.
 const feedbackAsk = defineCommand({
   id: "borg.feedback.ask",
   input: z
@@ -250,6 +246,37 @@ function createSource(id: string, engine = "^0.1.0"): PluginSource {
 }
 
 describe("PluginManager", () => {
+  it("exposes only core services and reports incompatible capability versions at activation", async () => {
+    const manager = new PluginManager(new CommandEventBus(), "0.1.0", {
+      costs: new CostLedger(),
+    });
+    const manifest = {
+      id: "test.capabilities",
+      version: "0.1.0",
+      engines: { borg: "^0.1.0" },
+      permissions: ["cost.read", "sandbox.run"],
+      main: "test.capabilities/main",
+      contributes: {},
+    };
+    await expect(manager.activate({
+      manifest,
+      loadMain: async () => definePlugin({
+        ...manifest,
+        activate(context) {
+          expect(context).not.toHaveProperty("cost");
+          expect(context).not.toHaveProperty("http");
+          expect(context.capability("borg.cost", "^1")).toBe(
+            context.capability("borg.cost", ">=1.0.0 <2.0.0"),
+          );
+          expect(() => context.capability("borg.http", "^1")).toThrow(/network:dynamic/);
+          expect(() => context.capability("borg.sandbox", "^1")).toThrow(/host did not install/);
+          context.capability("borg.cost", "^2");
+        },
+      }),
+    })).rejects.toThrow(/borg.cost.*requested \^2.*1.0.0/);
+    expect(manager.isActive(manifest.id)).toBe(false);
+  });
+
   it("loads an in-process plugin and disposes its command", async () => {
     const bus = new CommandEventBus();
     const manager = new PluginManager(bus, "0.1.0");
@@ -345,7 +372,7 @@ describe("PluginManager", () => {
               mode: z.string().default("safe"),
             }),
             activate(context) {
-              context.persistence.registerConfigStore(provider);
+              context.capability("borg.persistence", "^1").registerConfigStore(provider);
             },
           }),
       }),
@@ -902,11 +929,11 @@ describe("PluginManager", () => {
     await deferredFinished;
     expect(deferredError).toBeInstanceOf(Error);
     expect(String(deferredError)).toContain(
-      "only while handling borg.feedback.ask",
+      "only while handling its own active command",
     );
   });
 
-  it("does not let another plugin impersonate the feedback interaction owner", async () => {
+  it("denies human input without the request permission", async () => {
     const bus = new CommandEventBus();
     const interactions = new InteractionService();
     const manager = new PluginManager(bus, "0.1.0", { interactions });
@@ -915,7 +942,7 @@ describe("PluginManager", () => {
       version: "0.1.0",
       engines: { borg: "^0.1.0" },
       main: "test.fake-feedback/main",
-      permissions: ["interactions.request:human_input"],
+      permissions: [],
       contributes: { commands: [feedbackAsk.id] },
     } as const satisfies BorgPluginManifest;
     await manager.activate({
@@ -951,16 +978,16 @@ describe("PluginManager", () => {
     const interactions = new InteractionService();
     const manager = new PluginManager(bus, "0.1.0", { interactions });
     const shortFeedback = defineCommand({
-      id: "borg.feedback.ask",
+      id: "test.questions.ask",
       input: z.object({}).strict(),
       output: z.object({ done: z.boolean() }).strict(),
       timeoutMs: 20,
     });
     const manifest = {
-      id: "borg.feedback",
+      id: "test.questions",
       version: "0.1.0",
       engines: { borg: "^0.1.0" },
-      main: "borg.feedback/main",
+      main: "test.questions/main",
       permissions: ["interactions.request:human_input"],
       contributes: { commands: [shortFeedback.id] },
     } as const satisfies BorgPluginManifest;
@@ -1407,7 +1434,7 @@ describe("PluginManager", () => {
                 id: "test.dynamic-tools",
                 namespace: "dynamic",
                 async prepare() {
-                  await context.http.fetch("https://example.test/catalog");
+                  await context.capability("borg.http", "^1").fetch("https://example.test/catalog");
                   return {
                     definitions: [
                       {
@@ -1503,7 +1530,7 @@ describe("cost host API", () => {
           ...readerManifest,
           activate(context) {
             context.bus.handle(read, () => ({
-              inputTokens: context.cost.summary().inputTokens,
+              inputTokens: context.capability("borg.cost", "^1").summary().inputTokens,
             }));
           },
         }),
@@ -1515,7 +1542,7 @@ describe("cost host API", () => {
           ...deniedManifest,
           activate(context) {
             context.bus.handle(denied, () => {
-              context.cost.summary();
+              context.capability("borg.cost", "^1").summary();
               return { ok: true };
             });
           },
@@ -1563,7 +1590,7 @@ describe("process and http host APIs", () => {
           definePlugin({
             ...denied,
             activate(context) {
-              void context.process.spawn(process.execPath, ["-e", "process.exit(0)"]);
+              void context.capability("borg.process", "^1").spawn(process.execPath, ["-e", "process.exit(0)"]);
             },
           }),
       }),
@@ -1581,7 +1608,7 @@ describe("process and http host APIs", () => {
             ...denied,
             id: "test.http-denied",
             activate(context) {
-              void context.http.fetch("https://example.com");
+              void context.capability("borg.http", "^1").fetch("https://example.com");
             },
           }),
       }),
@@ -1593,10 +1620,10 @@ describe("process and http host APIs", () => {
         definePlugin({
           ...allowed,
             activate(context) {
-              void context.process
+              void context.capability("borg.process", "^1")
                 .spawn(process.execPath, ["-e", "process.exit(0)"])
                 .catch(() => undefined);
-              void context.http
+              void context.capability("borg.http", "^1")
                 .fetch("https://example.com/ok")
                 .catch(() => undefined);
             },
@@ -1635,7 +1662,7 @@ describe("process and http host APIs", () => {
           definePlugin({
             ...manifest,
             activate(context) {
-              void context.process.spawn(process.execPath, ["-e", "process.exit(0)"]);
+              void context.capability("borg.process", "^1").spawn(process.execPath, ["-e", "process.exit(0)"]);
             },
           }),
       }),
@@ -1680,7 +1707,7 @@ describe("process and http host APIs", () => {
           definePlugin({
             ...manifest,
             activate(context) {
-              void context.process
+              void context.capability("borg.process", "^1")
                 .spawn(
                   process.execPath,
                   ["-e", "setInterval(() => {}, 1000)"],
@@ -1691,7 +1718,7 @@ describe("process and http host APIs", () => {
                   return child;
                 })
                 .catch(() => undefined);
-              void context.http
+              void context.capability("borg.http", "^1")
                 .fetch(`https://example.com/${id.split(".").at(-1)}`)
                 .catch(() => undefined);
             },
@@ -1764,7 +1791,7 @@ describe("tls host API", () => {
           definePlugin({
             ...denied,
             activate(context) {
-              void context.tls.connect({ host: "imap.example.com", port: 993 });
+              void context.capability("borg.tls", "^1").connect({ host: "imap.example.com", port: 993 });
             },
           }),
       }),
@@ -1776,7 +1803,7 @@ describe("tls host API", () => {
         definePlugin({
           ...allowed,
           activate(context) {
-            void context.tls
+            void context.capability("borg.tls", "^1")
               .connect({ host: "imap.example.com", port: 993 })
               .catch(() => undefined);
           },
@@ -1845,7 +1872,7 @@ describe("oauth host API", () => {
           definePlugin({
             ...denied,
             activate(context) {
-              void context.oauth.connect({
+              void context.capability("borg.oauth", "^1").connect({
                 clientId: "public-client",
                 authorizationEndpoint: "https://auth.example/authorize",
                 tokenEndpoint: "https://auth.example/token",
@@ -1862,7 +1889,7 @@ describe("oauth host API", () => {
         definePlugin({
           ...allowed,
           activate(context) {
-            void context.oauth
+            void context.capability("borg.oauth", "^1")
               .connect({
                 clientId: "public-client",
                 authorizationEndpoint: "https://auth.example/authorize",

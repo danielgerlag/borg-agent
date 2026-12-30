@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   createTestHarness,
   type JsonValue,
@@ -39,7 +40,7 @@ describe("borg.memory.knowledge", () => {
     const facade = new MemoryFacade();
     const store = createStore();
     let registered: MemoryProviderContribution | undefined;
-    const harness = await createTestHarness(plugin, {
+    const harness = await createTestHarness(plugin, createFakePluginContext({
       pluginId: plugin.id,
       store,
       memory: {
@@ -52,7 +53,7 @@ describe("borg.memory.knowledge", () => {
         },
         retrieve: async () => [],
       },
-    } as unknown as PluginContext);
+    } as unknown as PluginContext));
 
     expect(registered?.id).toBe("borg.memory.knowledge");
     const written = await facade.write("borg.chat", {

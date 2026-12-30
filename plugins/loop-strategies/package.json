@@ -1,0 +1,21 @@
+{
+  "name": "@borg/plugin-loop-strategies",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "dependencies": {
+    "@borg-agent/plugin-sdk": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "private": true,
+  "exports": {
+    "./service": "./dist/index.js"
+  }
+}

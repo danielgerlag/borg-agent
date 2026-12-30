@@ -27,9 +27,10 @@ export default definePlugin({
   id: "borg.a2a",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
+    "a2a.read",
     "loops.start",
     "personas.read",
     "tools.invoke",
@@ -46,7 +47,7 @@ export default definePlugin({
     context.bus.handle(a2aGetStatus, async () =>
       asStatus(
         a2aConfigSchema.parse(await context.config.get()),
-        context.a2a?.snapshot(),
+        context.capability("borg.a2a", "^1")?.snapshot(),
       ),
     );
   },

@@ -98,7 +98,7 @@ export default definePlugin({
   id: "borg.tools.core",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["fs:sessionWorkspace", "tools.register", "sandbox.run"],
   contributes: {
@@ -227,7 +227,7 @@ export default definePlugin({
           if (!execution.workspaceRoot) {
             throw new Error("This tool requires a session workspace");
           }
-          return context.sandbox.run({
+          return context.capability("borg.sandbox", "^1").run({
             kind: input.language === "python" ? "uv" : "node",
             root: execution.workspaceRoot,
             source: input.source,
@@ -260,7 +260,7 @@ export default definePlugin({
           if (!execution.workspaceRoot) {
             throw new Error("This tool requires a session workspace");
           }
-          return context.sandbox.run({
+          return context.capability("borg.sandbox", "^1").run({
             kind: "os",
             root: execution.workspaceRoot,
             argv: input.argv,

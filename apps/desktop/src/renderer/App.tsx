@@ -5,7 +5,7 @@ import type {
   SettingsPageContribution,
   WizardStepContribution,
   WorkspaceViewContribution,
-} from "@borg-agent/plugin-sdk";
+} from "@borg-agent/plugin-sdk/desktop";
 import type {
   InteractionResponse,
   PendingInteraction,

@@ -2,7 +2,7 @@
   "id": "borg.copilot",
   "version": "0.1.0",
   "engines": {
-    "borg": "^0.1.0"
+    "borg": "^0.2.0"
   },
   "main": "@borg/plugin-copilot/main",
   "ui": "@borg/plugin-copilot/ui",

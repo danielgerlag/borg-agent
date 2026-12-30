@@ -7,7 +7,7 @@ import {
   MAX_CONNECTOR_ACCOUNTS,
   allocateConnectorAccountId,
 } from "@borg-agent/contracts/connector-accounts";
-import { defineUiPlugin } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { Button, Checkbox, Panel, TextField } from "@borg/ui-kit";
 import { KeyRound, Mail, Plus, Save, Trash2 } from "lucide-solid";
 import { For, Show, createSignal, onMount, type Component } from "solid-js";

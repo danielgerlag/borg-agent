@@ -2,7 +2,7 @@
   "id": "borg.mcp-apps",
   "version": "0.1.0",
   "engines": {
-    "borg": "^0.1.0"
+    "borg": "^0.2.0"
   },
   "main": "@borg/plugin-mcp-apps/main",
   "ui": "@borg/plugin-mcp-apps/ui",

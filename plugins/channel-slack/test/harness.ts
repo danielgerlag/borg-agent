@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import type {
   ChannelAdapter,
   ChannelInboundDraft,
@@ -311,7 +312,7 @@ export function createSlackHarness(options: SlackHarnessOptions = {}) {
     logs.push({ level, message, metadata });
   };
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.channel.slack",
     signal: new AbortController().signal,
     bus,
@@ -430,7 +431,7 @@ export function createSlackHarness(options: SlackHarnessOptions = {}) {
       error: log("error"),
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

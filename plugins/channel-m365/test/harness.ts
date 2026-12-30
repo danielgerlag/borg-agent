@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { oauthGrantKey } from "@borg-agent/contracts";
 import type {
   ChannelAdapter,
@@ -192,7 +193,7 @@ export function createM365Harness(options: M365HarnessOptions = {}) {
     on: () => ({ dispose: () => undefined }),
   } as unknown as PluginBus;
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: PLUGIN_ID,
     signal: new AbortController().signal,
     bus,
@@ -318,7 +319,7 @@ export function createM365Harness(options: M365HarnessOptions = {}) {
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

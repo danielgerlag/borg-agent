@@ -1,3 +1,4 @@
+import { desktopModules } from "@borg/host-services";
 /**
  * Starts the test kernel from the shared harness spine, then the print bench.
  */
@@ -30,6 +31,7 @@ export function printBenchPluginIds(): readonly string[] {
 
 export async function startPrintBench(dataDirectory: string): Promise<Kernel> {
   const kernel = createKernel({
+    modules: desktopModules,
     distribution,
     plugins: harnessSources(distribution, {
       [ownManifest.id]: {

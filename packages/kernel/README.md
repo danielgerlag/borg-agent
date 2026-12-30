@@ -14,6 +14,7 @@ interface CreateKernelOptions {
   plugins: readonly PluginSource[];
   distribution?: Distribution; // when set, only these plugins activate
   host: KernelHost;
+  modules?: (context: HostServiceContext) => HostModules;
   /** Returns the id of the secretStore plugin to activate; called once the config store is active. */
   resolveSecretStore(config: ConfigFacade): Promise<string>;
 }
@@ -29,11 +30,15 @@ interface KernelHost {
 interface Kernel {
   version: string;
   bus; plugins; config; secrets; notifications; interactions;
-  loops; personas; models; costs; workspaces;
+  loops; personas?; models; costs?; workspaces;
   start(): Promise<void>; // config store, then secret store, then every other plugin
   stop(): Promise<void>;  // deactivate plugins and shut services down; safe to call twice
 }
 ```
+
+A headless kernel can run model and tool loops without optional services. The desktop app opts into the private workspace factory `desktopModules` from `@borg/host-services`. Embedders can supply their own subset. For example, `modules: () => ({ services: { sandbox: mySandbox } })` installs only a sandbox provider. Plugins still need the relevant permissions and use versioned capability lookup. A request for an uninstalled service fails with `CapabilityError` and code `unavailable`.
+
+The factory runs once per kernel. Use `connect` for a service needing the loop runner and `start` for configuration that depends on active plugins. Register independent cleanup callbacks in `beforeLoopShutdown` and `afterLoopShutdown`. They run in order even if a previous callback fails or bootstrap never completed.
 
 A kernel requires exactly one compatible `configStore` plugin and the `secretStore` plugin named by `resolveSecretStore`.
 
@@ -88,7 +93,7 @@ Plugins are named by manifest id, for example `borg.chat`. The kernel uses that 
 
 A plugin with `enabled: false` starts disabled when `system.plugins` has no stored document. After that document is written, the stored document is authoritative. The config store and the active secret store stay locked on.
 
-When `defaults.models` is present, it replaces the built-in model fallback `borg.mock-llm:mock:scripted`, which the gateway uses for requests that name no provider or model. Loops still pick models from the persona. When `policy.detachedResults` is present, a subject is detached when an entry names its plugin and includes its kind. Every other subject merges into the parent execution. Omitted fields keep the built-in values. Removing those built-ins is tracked by issue #39.
+The gateway uses `defaults.models` for requests with no explicit target. With no preferences it can select an available model. A subject is detached only when an entry in `policy.detachedResults` names its plugin and includes its kind. Other subjects merge into the parent execution.
 
 ```ts
 import { defineDistribution } from "@borg-agent/kernel";
@@ -97,7 +102,7 @@ export const minimalDistribution = defineDistribution({
   id: "example.minimal",
   name: "Minimal",
   version: "0.1.0",
-  kernel: "^0.1.0",
+  kernel: "^0.2.0",
   plugins: [
     "example.config",
     "example.secrets",
@@ -110,3 +115,25 @@ export const minimalDistribution = defineDistribution({
   },
 });
 ```
+
+## Loop strategies and context
+
+A run accepts `maxTurns` from 1 to 128 and defaults to 8. Each model round counts once, including any resulting tool calls. The optional `maxHistoryMessages` (1 to 10,000) is a soft window for previous messages. The system instructions, current request and latest complete action survive compaction. A group of tool results stays with its assistant call. Unset the window to retain all history.
+
+The desktop host supplies ReAct and CodeAct from `@borg/plugin-loop-strategies/service`. A minimal kernel supports the default tool loop. Only a trusted host strategy and a matching persona can select sandbox execution. An explicit persona fixes the strategy for its runs.
+
+To contribute a strategy, declare the `loops.strategy` permission and `loopStrategy` contribution kind. Register during activation using an id under the plugin's namespace.
+
+```ts
+context.capability("borg.loopStrategies", "^1").register({
+  id: "example.writer.short",
+  beforeModel: () => "Answer in one paragraph.",
+  async wrapModelCall({ signal }, next) {
+    signal.throwIfAborted()
+    await next()
+  },
+  onCompact: (_turn, discarded) => summarizeLocally(discarded),
+})
+```
+
+Select it using `strategyId` on a headless run or `loopStrategy` on a persona. The selected strategy can read discarded history, so install only trusted providers. Summary text and model hints are user content subject to normal scanning. Both `wrapModelCall` and `wrapToolCall` must await `next()` exactly once. The kernel keeps the original result or error, including scanner and approval denials. `afterTurn` runs after a completed round. Deactivation unregisters the strategy and cancels its live runs.

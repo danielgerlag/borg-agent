@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -11,9 +12,8 @@ import {
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_PERSONA_ID, PersonaService } from "../../personas/src/persona-service";
 import {
-  DEFAULT_PERSONA_ID,
-  PersonaService,
   PersistenceRegistry,
   PromptAssembler,
   StoreFacade,
@@ -78,7 +78,7 @@ describe("borg.context-map", () => {
     const workspaces = new WorkspaceService(root);
     const sessionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let slot: PromptSlotContribution | undefined;
-    const context = {
+    const context = createFakePluginContext({
       pluginId: plugin.id,
       personas: {
         get: (personaId: string) =>
@@ -97,7 +97,7 @@ describe("borg.context-map", () => {
         },
         retrieve: async () => [],
       },
-    } as unknown as PluginContext;
+    } as unknown as PluginContext);
     const harness = await createTestHarness(plugin, context);
     const handle = workspaces.allocate("borg.chat", sessionId);
     await writeFile(path.join(handle.rootPath, "note.txt"), "hello", "utf8");
@@ -131,7 +131,7 @@ describe("borg.context-map", () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "borg-context-map-"));
     const workspaces = new WorkspaceService(root);
     const sessionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-    const context = {
+    const context = createFakePluginContext({
       pluginId: plugin.id,
       personas: {
         get: (personaId: string) =>
@@ -141,7 +141,7 @@ describe("borg.context-map", () => {
         registerSlot: (contribution: PromptSlotContribution) =>
           assembler.registerSlot(contribution),
       },
-    } as unknown as PluginContext;
+    } as unknown as PluginContext);
     const harness = await createTestHarness(plugin, context);
     const handle = workspaces.allocate("borg.chat", sessionId);
     await writeFile(path.join(handle.rootPath, "note.txt"), "hello", "utf8");

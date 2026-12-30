@@ -58,7 +58,7 @@ export default definePlugin({
   id: "borg.mock-llm",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["models.register", "loops.start", "tools.invoke", "ui.workspace"],
   contributes: {

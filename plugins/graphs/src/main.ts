@@ -50,7 +50,7 @@ export default definePlugin({
   id: "borg.graphs",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "executions.manage",
@@ -154,12 +154,12 @@ export default definePlugin({
     }));
     context.bus.handle(graphsListContributions, () => ({
       contributions: [
-        ...context.graphs.listTriggers().map(({ kind, label }) => ({
+        ...context.capability("borg.graphs", "^1").listTriggers().map(({ kind, label }) => ({
           kind,
           label,
           type: "trigger" as const,
         })),
-        ...context.graphs.listSteps().map(({ kind, label, type }) => ({
+        ...context.capability("borg.graphs", "^1").listSteps().map(({ kind, label, type }) => ({
           kind,
           label,
           type,
@@ -214,12 +214,12 @@ export default definePlugin({
           label,
           type,
         })),
-        ...context.graphs.listTriggers().map(({ kind, label }) => ({
+        ...context.capability("borg.graphs", "^1").listTriggers().map(({ kind, label }) => ({
           kind,
           label,
           type: "trigger" as const,
         })),
-        ...context.graphs.listSteps().map(({ kind, label, type }) => ({
+        ...context.capability("borg.graphs", "^1").listSteps().map(({ kind, label, type }) => ({
           kind,
           label,
           type,
@@ -229,7 +229,7 @@ export default definePlugin({
         id: tool.id,
         description: tool.description,
       })),
-      personas: context.personas.list().map((persona) => ({
+      personas: context.capability("borg.personas", "^1").list().map((persona) => ({
         id: persona.id,
         name: persona.name,
       })),
@@ -288,7 +288,7 @@ export default definePlugin({
       prompt: string,
       current: GraphDefinition | undefined,
     ): Promise<LiveAssist> => {
-      const execution = await context.executions.bind({
+      const execution = await context.capability("borg.executions", "^1").bind({
         mode: "root",
         subject: { kind: "graph-assist", id: sessionId },
         classification: "internal",
@@ -309,7 +309,7 @@ export default definePlugin({
             ...(current !== undefined ? { current } : {}),
             ...catalogContext(),
           }),
-          personaId: context.personas.getDefault().id,
+          personaId: context.capability("borg.personas", "^1").getDefault().id,
           allowedTools: [GRAPH_ASK_USER_TOOL_ID],
           security: {
             kind: "bound",

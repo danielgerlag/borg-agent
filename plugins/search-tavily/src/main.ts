@@ -135,7 +135,7 @@ export default definePlugin({
   id: "borg.search.tavily",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "network:dynamic",
@@ -153,8 +153,8 @@ export default definePlugin({
     const client = new TavilyClient({
       fetchImpl: (input, init) =>
         init === undefined
-          ? context.http.fetch(input)
-          : context.http.fetch(input, init),
+          ? context.capability("borg.http", "^1").fetch(input)
+          : context.capability("borg.http", "^1").fetch(input, init),
       getApiKey: () => context.secrets.get(TAVILY_SECRET_KEY),
     });
     const controller = new TavilyController(context, client);

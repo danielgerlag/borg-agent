@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextCronOccurrence, parseCron } from "../src/cron";
+import { nextCronOccurrence, parseCron } from "../../host-services/src/cron";
 
 describe("cron", () => {
   it("parses a five-field expression", () => {

@@ -27,7 +27,7 @@ export default definePlugin({
   id: "borg.azure",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "models.register",

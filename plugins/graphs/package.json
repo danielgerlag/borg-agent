@@ -8,7 +8,8 @@
   "exports": {
     "./main": "./dist/main.js",
     "./contract": "./dist/contract.js",
-    "./ui": "./src/ui.tsx"
+    "./ui": "./src/ui.tsx",
+    "./service": "./dist/graph-contribution-registry.js"
   },
   "borg": {
     "id": "borg.graphs",

@@ -39,14 +39,14 @@ export default definePlugin({
   id: "borg.memory.knowledge",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["memory.provide"],
   contributes: {
     kinds: ["memoryProvider"],
   },
   activate(context) {
-    return context.memory.registerProvider({
+    return context.capability("borg.memory", "^1").registerProvider({
       id: "borg.memory.knowledge",
       async write(record) {
         await context.store.set(

@@ -673,9 +673,14 @@ export type LoopSecurityInput = z.infer<
   typeof loopSecurityInputSchema
 >;
 
+const strategyIdSchema = z.string().max(160).regex(/^[a-z][a-z0-9.-]*$/);
+
 export const loopStartInputSchema = z
   .object({
     prompt: z.string().min(1),
+    strategyId: strategyIdSchema.optional(),
+    maxTurns: z.number().int().min(1).max(128).optional(),
+    maxHistoryMessages: z.number().int().min(1).max(10000).optional(),
     providerId: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
     allowedTools: z.array(z.string().min(1)).optional(),
@@ -1129,7 +1134,7 @@ export const personaSchema = z
     secondaryModels: z.array(z.string().min(1)).default([]),
     allowedTools: z.array(z.string().min(1)).default(["*"]),
     mcpServers: z.array(mcpServerConfigSchema).max(64).default([]),
-    loopStrategy: z.enum(["react", "code-act"]).default("react"),
+    loopStrategy: strategyIdSchema.default("react"),
     toolExecutionMode: z
       .enum(["sequential-partial", "sequential-full", "parallel"])
       .default("sequential-partial"),

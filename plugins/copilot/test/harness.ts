@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   copilotConnect,
   copilotDisconnect,
@@ -63,7 +64,7 @@ export function createCopilotHarness(options?: {
     globalThis.fetch = options.fetchImpl;
   }
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.copilot",
     signal: new AbortController().signal,
     bus,
@@ -144,7 +145,7 @@ export function createCopilotHarness(options?: {
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

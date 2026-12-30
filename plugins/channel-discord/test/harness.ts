@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import type {
   ChannelAdapter,
   ChannelInboundDraft,
@@ -309,7 +310,7 @@ export function createDiscordHarness(options: DiscordHarnessOptions = {}) {
     logs.push({ level, message, metadata });
   };
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.channel.discord",
     signal: new AbortController().signal,
     bus,
@@ -428,7 +429,7 @@ export function createDiscordHarness(options: DiscordHarnessOptions = {}) {
       error: log("error"),
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

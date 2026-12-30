@@ -5,7 +5,7 @@ export default definePlugin({
   id: "borg.hello",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["notifications:send", "ui.flightDeck", "ui.settings"],
   contributes: {

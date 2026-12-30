@@ -15,7 +15,7 @@ const distribution = defineDistribution({
   id: "example.headless",
   name: "Headless example",
   version: "0.1.0",
-  kernel: "^0.1.0",
+  kernel: "^0.2.0",
   plugins: ["borg.config.sqlite", "borg.secrets.dev", "borg.mock-llm", "borg.hello"],
 });
 const kernel = createKernel({

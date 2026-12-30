@@ -1,3 +1,4 @@
+import { desktopModules } from "../../host-services/src";
 import { modelOperationKeySchema } from "@borg-agent/contracts";
 import type { PluginContext } from "@borg-agent/plugin-sdk";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -46,11 +47,11 @@ function configSource(id = "example.config", store = new MemoryConfigStore()) {
   return sourceFor({
     id,
     version: "0.1.0",
-    engines: { borg: "^0.1.0" },
+    engines: { borg: "^0.2.0" },
     permissions: [],
     contributes: { kinds: ["configStore"] },
     activate(context) {
-      context.persistence.registerConfigStore(store);
+      context.capability("borg.persistence", "^1").registerConfigStore(store);
     },
   });
 }
@@ -59,11 +60,11 @@ function secretSource() {
   return sourceFor({
     id: "example.secrets",
     version: "0.1.0",
-    engines: { borg: "^0.1.0" },
+    engines: { borg: "^0.2.0" },
     permissions: [],
     contributes: { kinds: ["secretStore"] },
     activate(context) {
-      context.persistence.registerSecretStore(new MemorySecretStore());
+      context.capability("borg.persistence", "^1").registerSecretStore(new MemorySecretStore());
     },
   });
 }
@@ -74,7 +75,7 @@ describe("defineDistribution", () => {
       id: "example.freeze",
       name: "Freeze",
       version: "0.1.0",
-      kernel: "^0.1.0",
+      kernel: "^0.2.0",
       plugins: ["example.config", { id: "example.optional", enabled: false }],
       defaults: { models: ["example.llm:scripted"] },
       policy: {
@@ -110,7 +111,7 @@ describe("defineDistribution", () => {
         id: "example.dupes",
         name: "Dupes",
         version: "0.1.0",
-        kernel: "^0.1.0",
+        kernel: "^0.2.0",
         plugins: ["example.config", "example.config"],
       }),
     ).toThrow(/Invalid distribution example\.dupes:[\s\S]*duplicate plugin id example\.config/);
@@ -120,7 +121,7 @@ describe("defineDistribution", () => {
         id: "not a plugin id",
         name: "Bad",
         version: "0.1.0",
-        kernel: "^0.1.0",
+        kernel: "^0.2.0",
         plugins: ["example.config"],
       }),
     ).toThrow(/Invalid distribution not a plugin id:[\s\S]*not a valid plugin id/);
@@ -130,7 +131,7 @@ describe("defineDistribution", () => {
         id: "example.version",
         name: "Version",
         version: "1.0",
-        kernel: "^0.1.0",
+        kernel: "^0.2.0",
         plugins: ["example.config"],
       }),
     ).toThrow(/Invalid distribution example\.version:[\s\S]*not valid semver/);
@@ -150,7 +151,7 @@ describe("defineDistribution", () => {
         id: "example.empty",
         name: "Empty",
         version: "0.1.0",
-        kernel: "^0.1.0",
+        kernel: "^0.2.0",
         plugins: [],
       }),
     ).toThrow(/Invalid distribution example\.empty:[\s\S]*at least one plugin/);
@@ -160,7 +161,7 @@ describe("defineDistribution", () => {
         id: "example.model",
         name: "Model",
         version: "0.1.0",
-        kernel: "^0.1.0",
+        kernel: "^0.2.0",
         plugins: ["example.config"],
         defaults: { models: ["nope"] },
       }),
@@ -212,13 +213,13 @@ describe("createKernel distribution", () => {
       id: "example.range",
       name: "Range",
       version: "0.1.0",
-      kernel: "^0.2.0",
+      kernel: "^0.1.0",
       plugins: ["example.config"],
     });
 
     expect(rejectionKernel(distribution, [configSource()])).toThrow(
       new RegExp(
-        `Distribution example\\.range@0\\.1\\.0 cannot run on this kernel:[\\s\\S]*kernel range \\^0\\.2\\.0 is not satisfied by kernel API version ${KERNEL_API_VERSION}`,
+        `Distribution example\\.range@0\\.1\\.0 cannot run on this kernel:[\\s\\S]*kernel range \\^0\\.1\\.0 is not satisfied by kernel API version ${KERNEL_API_VERSION}`,
       ),
     );
   });
@@ -228,7 +229,7 @@ describe("createKernel distribution", () => {
       id: "example.missing",
       name: "Missing",
       version: "0.1.0",
-      kernel: "^0.1.0",
+      kernel: "^0.2.0",
       plugins: ["example.config", "example.missing"],
     });
 
@@ -242,7 +243,7 @@ describe("createKernel distribution", () => {
       id: "example.hand",
       name: "Hand",
       version: "0.1.0",
-      kernel: "^0.1.0",
+      kernel: "^0.2.0",
       plugins: [
         { id: "example.config", enabled: true },
         { id: "example.config", enabled: true },
@@ -261,7 +262,7 @@ describe("createKernel distribution", () => {
       id: "example.sources",
       name: "Sources",
       version: "0.1.0",
-      kernel: "^0.1.0",
+      kernel: "^0.2.0",
       plugins: ["example.config"],
     });
 
@@ -277,7 +278,7 @@ describe("createKernel distribution", () => {
       id: "example.several",
       name: "Several",
       version: "0.1.0",
-      kernel: "^0.2.0",
+      kernel: "^0.1.0",
       plugins: [
         { id: "example.config", enabled: true },
         { id: "example.missing", enabled: true },
@@ -289,7 +290,7 @@ describe("createKernel distribution", () => {
     expect(
       rejectionKernel(distribution, [configSource(), configSource()]),
     ).toThrow(
-      /Distribution example\.several@0\.1\.0 cannot run on this kernel:[\s\S]*kernel range \^0\.2\.0 is not satisfied by kernel API version 0\.1\.0[\s\S]*duplicate plugin source example\.config[\s\S]*missing plugin source example\.missing/,
+      /Distribution example\.several@0\.1\.0 cannot run on this kernel:[\s\S]*kernel range \^0\.1\.0 is not satisfied by kernel API version 0\.2\.0[\s\S]*duplicate plugin source example\.config[\s\S]*missing plugin source example\.missing/,
     );
   });
 
@@ -298,7 +299,7 @@ describe("createKernel distribution", () => {
       id: "example.hand",
       name: "Hand",
       version: "0.1.0",
-      kernel: "^0.1.0",
+      kernel: "^0.2.0",
       plugins: [{ id: "example.config", enabled: true }],
       defaults: {},
       policy: {},
@@ -349,11 +350,12 @@ describe("createKernel distribution", () => {
     const optionalActivate = vi.fn();
     const extraActivate = vi.fn();
     kernel = createKernel({
+      modules: desktopModules,
       plugins: [
         sourceFor({
           id: "example.extra",
           version: "0.1.0",
-          engines: { borg: "^0.1.0" },
+          engines: { borg: "^0.2.0" },
           permissions: [],
           contributes: {},
           activate: extraActivate,
@@ -362,7 +364,7 @@ describe("createKernel distribution", () => {
         sourceFor({
           id: "example.optional",
           version: "0.1.0",
-          engines: { borg: "^0.1.0" },
+          engines: { borg: "^0.2.0" },
           permissions: [],
           contributes: {},
           activate: optionalActivate,
@@ -371,7 +373,7 @@ describe("createKernel distribution", () => {
         sourceFor({
           id: "example.decoy",
           version: "0.1.0",
-          engines: { borg: "^0.1.0" },
+          engines: { borg: "^0.2.0" },
           permissions: ["models.register", "models.complete", "executions.manage"],
           contributes: { kinds: ["llmProvider"] },
           activate(context) {
@@ -397,7 +399,7 @@ describe("createKernel distribution", () => {
         sourceFor({
           id: "example.llm",
           version: "0.1.0",
-          engines: { borg: "^0.1.0" },
+          engines: { borg: "^0.2.0" },
           permissions: ["models.register"],
           contributes: { kinds: ["llmProvider"] },
           activate(context) {
@@ -426,6 +428,7 @@ describe("createKernel distribution", () => {
     });
     await kernel.start();
 
+    expect(kernel.personas?.getDefault().preferredModels).toEqual(minimalDistribution.defaults.models);
     expect(extraActivate).not.toHaveBeenCalled();
     expect(optionalActivate).not.toHaveBeenCalled();
     expect(kernel.plugins.getActivePluginIds()).toEqual([
@@ -451,7 +454,7 @@ describe("createKernel distribution", () => {
     // for a completion that names no provider or model.
     const context = decoyContext;
     expect(context).toBeDefined();
-    const execution = await context!.executions.bind({
+    const execution = await context!.capability("borg.executions", "^1").bind({
       mode: "root",
       subject: { kind: "distribution-test", id: "fallback" },
       classification: "internal",
@@ -480,7 +483,7 @@ describe("createKernel distribution", () => {
         sourceFor({
           id: "example.probe",
           version: "0.1.0",
-          engines: { borg: "^0.1.0" },
+          engines: { borg: "^0.2.0" },
           permissions: ["executions.manage"],
           contributes: {},
           activate(context) {
@@ -492,7 +495,7 @@ describe("createKernel distribution", () => {
         id: "example.policy",
         name: "Policy",
         version: "0.1.0",
-        kernel: "^0.1.0",
+        kernel: "^0.2.0",
         plugins: ["example.config", "example.secrets", "example.probe"],
         policy: {
           detachedResults: [
@@ -506,7 +509,7 @@ describe("createKernel distribution", () => {
     await kernel.start();
 
     const bind = (kind: string) =>
-      probeContext!.executions.bind({
+      probeContext!.capability("borg.executions", "^1").bind({
         mode: "root",
         subject: { kind, id: "one" },
         classification: "internal",

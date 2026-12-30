@@ -126,7 +126,7 @@ function promptTool(context: PluginContext, chats: ChatWriter) {
         return { type: "asked" };
       }
       const chat = await chats.get(chatId);
-      const names = (await context.workspace.listFiles(chatId)).map((file) => file.path);
+      const names = (await context.capability("borg.workspace", "^1").listFiles(chatId)).map((file) => file.path);
       const shown = names.slice(0, 50);
       const folder =
         shown.length === 0
@@ -192,8 +192,8 @@ function usableModel(preference: string): boolean {
 }
 
 function assistantModels(context: PluginContext): string[] {
-  const general = context.personas.get("system/general");
-  const rest = context.personas
+  const general = context.capability("borg.personas", "^1").get("system/general");
+  const rest = context.capability("borg.personas", "^1")
     .list()
     .filter(
       (persona) =>
@@ -212,7 +212,7 @@ function assistantModels(context: PluginContext): string[] {
 }
 
 export async function adoptAssistantModel(context: PluginContext): Promise<string | undefined> {
-  const current = context.personas.get(helloWorldAssistantId)?.preferredModels.filter(usableModel) ?? [];
+  const current = context.capability("borg.personas", "^1").get(helloWorldAssistantId)?.preferredModels.filter(usableModel) ?? [];
   if (current.length > 0) {
     return current[0];
   }
@@ -221,12 +221,12 @@ export async function adoptAssistantModel(context: PluginContext): Promise<strin
   if (first === undefined) {
     return undefined;
   }
-  await context.personas.update(helloWorldAssistantId, { preferredModels: adopted });
+  await context.capability("borg.personas", "^1").update(helloWorldAssistantId, { preferredModels: adopted });
   return first;
 }
 
 export function chosenModel(context: PluginContext): string | null {
-  const preference = context.personas.get(helloWorldAssistantId)?.preferredModels.find(usableModel);
+  const preference = context.capability("borg.personas", "^1").get(helloWorldAssistantId)?.preferredModels.find(usableModel);
   return preference ?? null;
 }
 

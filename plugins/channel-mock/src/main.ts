@@ -34,7 +34,7 @@ export default definePlugin({
   id: "borg.channel.mock",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["channels.register", "channels.send"],
   contributes: {
@@ -44,7 +44,7 @@ export default definePlugin({
   activate(context) {
     const runtime = new MockChannelRuntime();
     runtimes.set(context, runtime);
-    const adapter = context.channels.register(runtime);
+    const adapter = context.capability("borg.channels", "^1").register(runtime);
     const injectCommand = context.bus.handle(
       mockChannelInject,
       async (input, signal) => {
@@ -53,7 +53,7 @@ export default definePlugin({
       },
     );
     const sendCommand = context.bus.handle(mockChannelSend, async (input, signal) => {
-      const receipt = await context.channels.send({
+      const receipt = await context.capability("borg.channels", "^1").send({
         adapterId: MOCK_CHANNEL_ADAPTER_ID,
         destinationId: input.destinationId ?? MOCK_CHANNEL_DESTINATION,
         text: input.text,

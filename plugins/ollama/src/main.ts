@@ -19,7 +19,7 @@ export default definePlugin({
   id: "borg.ollama",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: ["models.register", "network:dynamic", "ui.settings", "ui.wizard"],
   contributes: {

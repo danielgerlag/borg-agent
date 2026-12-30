@@ -4,7 +4,7 @@ import {
   type Persona,
 } from "@borg-agent/contracts";
 import { z, type JsonValue } from "@borg-agent/plugin-sdk";
-import type { StoreFacade } from "./persistence";
+import type { StoreFacade } from "@borg-agent/kernel";
 
 const PERSONA_NAMESPACE = "system.personas";
 const PERSONA_STATE_KEY = "state";
@@ -20,13 +20,13 @@ const personaStateSchema = z
 
 type PersonaState = z.infer<typeof personaStateSchema>;
 
-const bundledGeneralPersona = personaSchema.parse({
+const bundledGeneralPersona = (preferences: readonly string[]) => personaSchema.parse({
   id: DEFAULT_PERSONA_ID,
   name: "General",
   description: "General-purpose local assistant",
   instructions:
     "You are Borg, a careful local assistant. Be concise, use tools only when useful, and explain consequential actions.",
-  preferredModels: ["borg.mock-llm:mock:scripted"],
+  preferredModels: preferences.length ? preferences : ["*:*"],
   secondaryModels: [],
   allowedTools: ["*"],
   mcpServers: [],
@@ -77,7 +77,7 @@ export class PersonaService {
   #state: PersonaState | undefined;
   #writeQueue = Promise.resolve();
 
-  constructor(readonly store: StoreFacade) {}
+  constructor(readonly store: Pick<StoreFacade, "get" | "set">, private readonly preferences: readonly string[] = []) {}
 
   async initialize(): Promise<void> {
     const stored = await this.store.get(PERSONA_NAMESPACE, PERSONA_STATE_KEY);
@@ -85,7 +85,7 @@ export class PersonaService {
       this.#state = {
         version: 1,
         defaultPersonaId: DEFAULT_PERSONA_ID,
-        personas: [freezePersona(bundledGeneralPersona)],
+        personas: [freezePersona(bundledGeneralPersona(this.preferences))],
       };
       await this.#persistState(this.#state);
       return;
@@ -93,7 +93,7 @@ export class PersonaService {
     const parsed = normalizeState(stored);
     const personas = parsed.personas.map(freezePersona);
     if (!personas.some(({ id }) => id === DEFAULT_PERSONA_ID)) {
-      personas.push(freezePersona(bundledGeneralPersona));
+      personas.push(freezePersona(bundledGeneralPersona(this.preferences)));
     }
     if (!personas.some(({ archived }) => !archived)) {
       const generalIndex = personas.findIndex(

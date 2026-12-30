@@ -29,7 +29,7 @@ export default definePlugin({
   id: "borg.channel.google",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "channels.register",

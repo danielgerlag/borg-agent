@@ -828,8 +828,8 @@ export class GraphEngine {
 
   #validateDefinition(candidate: unknown): GraphDefinition {
     return validateGraphDefinition(candidate, {
-      steps: this.context.graphs.listSteps(),
-      triggers: this.context.graphs.listTriggers(),
+      steps: this.context.capability("borg.graphs", "^1").listSteps(),
+      triggers: this.context.capability("borg.graphs", "^1").listTriggers(),
     });
   }
 
@@ -1043,7 +1043,7 @@ export class GraphEngine {
 
     const now = new Date().toISOString();
     const instanceId = randomUUID();
-    const execution = await this.context.executions.bind(
+    const execution = await this.context.capability("borg.executions", "^1").bind(
       input.security.kind === "root"
         ? {
             mode: "root",
@@ -1101,7 +1101,7 @@ export class GraphEngine {
       agentExecutionIds: {},
     };
 
-    this.context.workspace.allocate(instanceId);
+    this.context.capability("borg.workspace", "^1").allocate(instanceId);
     try {
       await this.#registerToolScope(record);
       if (persistence) {
@@ -1123,7 +1123,7 @@ export class GraphEngine {
       }
     } catch (error) {
       await this.#disposeToolScope(instanceId);
-      await this.context.workspace.release(instanceId).catch(() => undefined);
+      await this.context.capability("borg.workspace", "^1").release(instanceId).catch(() => undefined);
       await execution.close({
         outcome: "deleted",
         reason: `Graph ${instanceId} could not be persisted`,
@@ -1363,7 +1363,7 @@ export class GraphEngine {
               instance,
               security: {
                 executionId: (
-                  await this.context.executions.bind({
+                  await this.context.capability("borg.executions", "^1").bind({
                     mode: "root",
                     subject: {
                       kind: "graph-instance",
@@ -1472,11 +1472,11 @@ export class GraphEngine {
   }
 
   async #recover(record: InstanceRecord): Promise<void> {
-    this.context.workspace.allocate(record.instance.id);
+    this.context.capability("borg.workspace", "^1").allocate(record.instance.id);
     const indeterminate = record.instance.nodeStates.find((state) => {
       const node = this.#node(record, state.nodeId);
       const kind = node.kind;
-      const contributedStep = this.context.graphs
+      const contributedStep = this.context.capability("borg.graphs", "^1")
         .listSteps()
         .find(
           ({ kind: candidateKind, type }) =>
@@ -1506,7 +1506,7 @@ export class GraphEngine {
           `${indeterminate.nodeId}:${indeterminate.attempts}`
         ];
       if (childExecutionId) {
-        const child = await this.context.executions.bind({
+        const child = await this.context.capability("borg.executions", "^1").bind({
           mode: "resume",
           executionId: childExecutionId,
         });
@@ -1571,7 +1571,7 @@ export class GraphEngine {
     const executionController = new AbortController();
     this.#executionControllers.set(instanceId, executionController);
     let disposable!: Disposable;
-    disposable = this.context.runtime.spawn(async (runtimeSignal) => {
+    disposable = this.context.capability("borg.runtime", "^1").spawn(async (runtimeSignal) => {
       const signal = AbortSignal.any([
         runtimeSignal,
         executionController.signal,
@@ -1624,7 +1624,7 @@ export class GraphEngine {
       return;
     }
     let disposable: Disposable;
-    disposable = this.context.runtime.spawn(async (signal) => {
+    disposable = this.context.capability("borg.runtime", "^1").spawn(async (signal) => {
       try {
         await this.#waitForAnnouncementRetry(signal, 0);
         let attempts = 0;
@@ -1952,7 +1952,7 @@ export class GraphEngine {
           `Prompt for ${node.id}`,
         );
         const system = optionalString(resolved, "system");
-        const defaultPersona = this.context.personas.getDefault();
+        const defaultPersona = this.context.capability("borg.personas", "^1").getDefault();
         const completion = await this.context.models.complete(
           {
             executionId: record.security.executionId,
@@ -1998,13 +1998,13 @@ export class GraphEngine {
       default: {
         if (
           node.type === "trigger" &&
-          this.context.graphs
+          this.context.capability("borg.graphs", "^1")
             .listTriggers()
             .some(({ kind }) => kind === node.kind)
         ) {
           return asJsonValue(record.instance.input);
         }
-        const contribution = this.context.graphs
+        const contribution = this.context.capability("borg.graphs", "^1")
           .listSteps()
           .find(
             ({ kind, type }) =>
@@ -2077,8 +2077,8 @@ export class GraphEngine {
     );
     const configuredPersonaId = optionalString(config, "personaId");
     const persona = configuredPersonaId
-      ? this.context.personas.get(configuredPersonaId)
-      : this.context.personas.getDefault();
+      ? this.context.capability("borg.personas", "^1").get(configuredPersonaId)
+      : this.context.capability("borg.personas", "^1").getDefault();
     if (!persona || persona.archived) {
       throw new Error(
         `Persona ${configuredPersonaId ?? "(default)"} is unavailable`,
@@ -2088,10 +2088,10 @@ export class GraphEngine {
     const attemptKey = `${node.id}:${state.attempts}`;
     let childExecutionId = record.agentExecutionIds[attemptKey];
     if (!childExecutionId) {
-      const parent = await this.context.executions.grant(
+      const parent = await this.context.capability("borg.executions", "^1").grant(
         record.security.executionId,
       );
-      const child = await this.context.executions.bind({
+      const child = await this.context.capability("borg.executions", "^1").bind({
         mode: "child",
         subject: {
           kind: "graph-agent",
@@ -2354,7 +2354,7 @@ export class GraphEngine {
     }
     const scheduleId = this.#delayScheduleId(record.instance.id, node.id);
     await this.#disposeDelay(record.instance.id, node.id);
-    const disposable = this.context.scheduler.schedule(
+    const disposable = this.context.capability("borg.scheduler", "^1").schedule(
       scheduleId,
       waitUntil,
       async (signal) => {
@@ -2800,7 +2800,7 @@ export class GraphEngine {
 
   async #releaseWorkspace(instanceId: string): Promise<void> {
     await this.#disposeToolScope(instanceId);
-    await this.context.workspace.release(instanceId).catch((error: unknown) => {
+    await this.context.capability("borg.workspace", "^1").release(instanceId).catch((error: unknown) => {
       this.context.logger.warn(
         `Could not release graph workspace ${instanceId}`,
         { error: errorMessage(error) },
@@ -2818,7 +2818,7 @@ export class GraphEngine {
       | "deleted",
     reason: string,
   ): Promise<void> {
-    const execution = await this.context.executions.bind({
+    const execution = await this.context.capability("borg.executions", "^1").bind({
       mode: "resume",
       executionId: record.security.executionId,
     });
@@ -2846,7 +2846,7 @@ export class GraphEngine {
     outcome: "completed" | "failed" | "cancelled" | "interrupted",
     reason: string,
   ): Promise<void> {
-    const execution = await this.context.executions.bind({
+    const execution = await this.context.capability("borg.executions", "^1").bind({
       mode: "resume",
       executionId,
     });
@@ -2860,7 +2860,7 @@ export class GraphEngine {
     for (const executionId of new Set(
       Object.values(record.agentExecutionIds),
     )) {
-      const execution = await this.context.executions.bind({
+      const execution = await this.context.capability("borg.executions", "^1").bind({
         mode: "resume",
         executionId,
       });
@@ -2908,7 +2908,7 @@ export class GraphEngine {
       await this.context.store
         .delete(`${TRIGGER_CURSOR_PREFIX}${definition.id}`)
         .catch(() => undefined);
-      const contribution = this.context.graphs
+      const contribution = this.context.capability("borg.graphs", "^1")
         .listTriggers()
         .find(({ kind }) => kind === trigger.kind);
       if (contribution) {
@@ -2990,7 +2990,7 @@ export class GraphEngine {
         nextRunAt,
       }),
     );
-    const disposable = this.context.scheduler.schedule(
+    const disposable = this.context.capability("borg.scheduler", "^1").schedule(
       scheduleId,
       nextRunAt,
       async (signal) => {
@@ -3039,7 +3039,7 @@ export class GraphEngine {
     const disposable = this.#triggerSchedules.get(graphId);
     this.#triggerSchedules.delete(graphId);
     await disposable?.dispose();
-    this.context.scheduler.cancel(`trigger:${graphId}`);
+    this.context.capability("borg.scheduler", "^1").cancel(`trigger:${graphId}`);
   }
 
   #delayScheduleId(instanceId: string, nodeId: string): string {
@@ -3051,7 +3051,7 @@ export class GraphEngine {
     const disposable = this.#delaySchedules.get(scheduleId);
     this.#delaySchedules.delete(scheduleId);
     await disposable?.dispose();
-    this.context.scheduler.cancel(scheduleId);
+    this.context.capability("borg.scheduler", "^1").cancel(scheduleId);
   }
 
   async #serializeDefinition<T>(

@@ -26,7 +26,7 @@ import {
   type CommunicationScannerRegistry,
   type CommunicationServiceOptions,
   type CommunicationTrustAuthorizer,
-} from "../src/communication-service";
+} from "../../../plugins/channels/src/communication-service";
 import type {
   PromptScanReport,
   PromptScanRequest,

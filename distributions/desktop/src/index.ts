@@ -4,7 +4,7 @@ export const desktopDistribution = defineDistribution({
   id: "borg.desktop",
   name: "Borg Desktop",
   version: "0.1.0",
-  kernel: "^0.1.0",
+  kernel: "^0.2.0",
   plugins: [
     "borg.a2a",
     "borg.anthropic",

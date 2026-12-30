@@ -1,6 +1,6 @@
 import type { ModelDescriptor, Persona, Skill } from "@borg-agent/contracts";
 import { Button, Checkbox, Dialog, Select, TextField } from "@borg/ui-kit";
-import type { PluginUiContext } from "@borg-agent/plugin-sdk";
+import type { PluginUiContext } from "@borg-agent/plugin-sdk/desktop";
 import { Plus, Star, Trash2 } from "lucide-solid";
 import {
   For,
@@ -74,7 +74,7 @@ export function createPersonasSettings(
     const [promptTemplates, setPromptTemplates] = createSignal<
       PromptTemplate[]
     >([]);
-    const [loopStrategy, setLoopStrategy] = createSignal<"react" | "code-act">(
+    const [loopStrategy, setLoopStrategy] = createSignal<string>(
       "react",
     );
     const [skillIds, setSkillIds] = createSignal<string[]>([]);

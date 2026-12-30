@@ -194,8 +194,8 @@ class ImapChannelController {
   ): void {
     const transport = new ImapFakeTransport({
       id: connectorAdapterId(IMAP_CHANNEL_ADAPTER_ID, account.id),
-      tls: this.#context.tls,
-      runtime: this.#context.runtime,
+      tls: this.#context.capability("borg.tls", "^1"),
+      runtime: this.#context.capability("borg.runtime", "^1"),
       logger: this.#context.logger,
       readPassword: () =>
         this.#context.secrets.get(
@@ -214,7 +214,7 @@ class ImapChannelController {
       registration: undefined,
     };
     this.#sessions.set(account.id, session);
-    session.registration = this.#context.channels.register(transport);
+    session.registration = this.#context.capability("borg.channels", "^1").register(transport);
   }
 
   async #stopSession(accountId: string): Promise<void> {
@@ -234,7 +234,7 @@ export default definePlugin({
   id: "borg.channel.imap",
   version: "0.1.0",
   engines: {
-    borg: "^0.1.0",
+    borg: "^0.2.0",
   },
   permissions: [
     "channels.register",

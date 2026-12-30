@@ -1,3 +1,5 @@
+import { CostLedger } from "@borg/plugin-usage/service";
+import { PersonaService } from "@borg/plugin-personas/service";
 import {
   assertUnattendedAllowlist,
   contractJsonValueSchema,
@@ -5,14 +7,12 @@ import {
 } from "@borg-agent/contracts";
 import {
   ClassificationService,
-  CostLedger,
   DurableModelCallJournal,
   ExecutionSecurityService,
   InteractionService,
   LoopManager,
   ModelGateway,
   PersistenceRegistry,
-  PersonaService,
   PromptAssembler,
   ScannerRegistry,
   StoreFacade,

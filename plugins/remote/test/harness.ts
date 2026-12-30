@@ -1,3 +1,4 @@
+import { createFakePluginContext } from "@borg-agent/plugin-sdk";
 import {
   remoteDestroy,
   remoteGetRun,
@@ -144,7 +145,7 @@ export function createRemoteHarness(options?: {
     on: () => ({ dispose: () => undefined }),
   } as unknown as PluginBus;
 
-  const context = {
+  const context = createFakePluginContext({
     pluginId: "borg.remote",
     signal: new AbortController().signal,
     bus,
@@ -183,7 +184,7 @@ export function createRemoteHarness(options?: {
       error: () => undefined,
     },
     host: { version: "0.1.0", platform: "test" },
-  } as unknown as PluginContext;
+  } as unknown as PluginContext);
 
   return {
     context,

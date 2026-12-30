@@ -3,7 +3,7 @@ import {
   ollamaDisconnect,
   ollamaGetStatus,
 } from "./contract";
-import { defineUiPlugin } from "@borg-agent/plugin-sdk";
+import { defineUiPlugin } from "@borg-agent/plugin-sdk/desktop";
 import { Button, Panel, TextField } from "@borg/ui-kit";
 import { Server } from "lucide-solid";
 import { createSignal, onMount, type Component } from "solid-js";

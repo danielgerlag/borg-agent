@@ -109,7 +109,7 @@ export class GoogleChannelController {
 
   async status(accountId?: string): Promise<GoogleChannelStatus> {
     const account = this.#resolve(accountId);
-    const snapshot = await this.#context.oauth.snapshot(account.id);
+    const snapshot = await this.#context.capability("borg.oauth", "^1").snapshot(account.id);
     const mailbox = account.mailbox.trim();
     const error = this.#configError ?? this.#errors.get(account.id);
     return {
@@ -133,7 +133,7 @@ export class GoogleChannelController {
       throw new Error("Paste a Google public desktop client id before connecting");
     }
     this.#errors.delete(account.id);
-    await this.#context.oauth.connect(
+    await this.#context.capability("borg.oauth", "^1").connect(
       {
         clientId,
         authorizationEndpoint: GOOGLE_AUTHORIZATION_ENDPOINT,
@@ -161,7 +161,7 @@ export class GoogleChannelController {
 
   async disconnect(accountId?: string): Promise<GoogleChannelStatus> {
     const account = this.#resolve(accountId);
-    await this.#context.oauth.disconnect(account.id);
+    await this.#context.capability("borg.oauth", "^1").disconnect(account.id);
     await this.#writeAccounts(
       this.#config.accounts.map((item) =>
         item.id === account.id ? { ...item, mailbox: "" } : item,
@@ -255,7 +255,7 @@ export class GoogleChannelController {
   async #resolveToolAccount(accountId?: string): Promise<string> {
     const connected: string[] = [];
     for (const account of this.#config.accounts) {
-      if ((await this.#context.oauth.snapshot(account.id)).connected) {
+      if ((await this.#context.capability("borg.oauth", "^1").snapshot(account.id)).connected) {
         connected.push(account.id);
       }
     }
@@ -283,9 +283,9 @@ export class GoogleChannelController {
 
   #clientsFor(accountId: string): GoogleApiClients {
     const tokenOptions = {
-      http: this.#context.http,
+      http: this.#context.capability("borg.http", "^1"),
       readToken: (signal?: AbortSignal) =>
-        this.#context.oauth.accessToken(signal, accountId),
+        this.#context.capability("borg.oauth", "^1").accessToken(signal, accountId),
     };
     return {
       gmail: new GmailClient(tokenOptions),
@@ -386,7 +386,7 @@ export class GoogleChannelController {
       pending: new Map(),
     };
     this.#sessions.set(account.id, session);
-    session.registration = this.#context.channels.register({
+    session.registration = this.#context.capability("borg.channels", "^1").register({
       id: connectorAdapterId(GOOGLE_ADAPTER_ID, account.id),
       capacity: "private",
       destinations: buildDestinations(account.mailbox, account.allowedRecipients),
@@ -427,7 +427,7 @@ export class GoogleChannelController {
       this.#stopPoll(session);
       return;
     }
-    const snapshot = await this.#context.oauth.snapshot(session.account.id);
+    const snapshot = await this.#context.capability("borg.oauth", "^1").snapshot(session.account.id);
     if (!snapshot.connected) {
       this.#stopPoll(session);
       return;
@@ -436,7 +436,7 @@ export class GoogleChannelController {
       return;
     }
     try {
-      session.task = this.#context.runtime.spawn((taskSignal) =>
+      session.task = this.#context.capability("borg.runtime", "^1").spawn((taskSignal) =>
         this.#pollLoop(session, AbortSignal.any([taskSignal, signal])),
       );
     } catch {
@@ -509,7 +509,7 @@ export class GoogleChannelController {
     if (request.attachments !== undefined && request.attachments.length > 0) {
       throw new Error("Gmail attachment sending is not supported");
     }
-    const snapshot = await this.#context.oauth.snapshot(session.account.id);
+    const snapshot = await this.#context.capability("borg.oauth", "^1").snapshot(session.account.id);
     if (!snapshot.connected) {
       throw new Error("Google is not connected");
     }
@@ -580,7 +580,7 @@ export class GoogleChannelController {
   async #syncTools(): Promise<void> {
     let anyConnected = false;
     for (const account of this.#config.accounts) {
-      if ((await this.#context.oauth.snapshot(account.id)).connected) {
+      if ((await this.#context.capability("borg.oauth", "^1").snapshot(account.id)).connected) {
         anyConnected = true;
         break;
       }

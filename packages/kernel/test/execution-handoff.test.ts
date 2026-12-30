@@ -98,7 +98,7 @@ describe("execution handoffs", () => {
                 if (!envelope.parentExecutionGrant) {
                   throw new Error("Nested command received no parent grant");
                 }
-                const child = await context.executions.bind({
+                const child = await context.capability("borg.executions", "^1").bind({
                   mode: "child",
                   subject: {
                     kind: "nested-command",

@@ -28,7 +28,7 @@ const pluginId = "example.hello-world";
 export default definePlugin({
   id: pluginId,
   version: "0.1.0",
-  engines: { borg: "^0.1.0" },
+  engines: { borg: "^0.2.0" },
   permissions: [
     "tools.register",
     "tools.invoke",
@@ -47,9 +47,9 @@ export default definePlugin({
     const chats = createChatWriter(context.store);
     const tools = createFileTools(context, chats).map((tool) => context.tools.register(tool));
     for (const persona of helloWorldPersonas) {
-      const existing = context.personas.get(persona.id);
+      const existing = context.capability("borg.personas", "^1").get(persona.id);
       if (!existing) {
-        await context.personas.create({
+        await context.capability("borg.personas", "^1").create({
           id: persona.id,
           name: persona.name,
           instructions: persona.instructions,
@@ -60,7 +60,7 @@ export default definePlugin({
         existing.instructions !== persona.instructions ||
         !sameTools(existing.allowedTools, persona.allowedTools)
       ) {
-        await context.personas.update(persona.id, {
+        await context.capability("borg.personas", "^1").update(persona.id, {
           instructions: persona.instructions,
           allowedTools: [...persona.allowedTools],
         });
@@ -68,10 +68,10 @@ export default definePlugin({
     }
     await adoptAssistantModel(context);
     if (
-      context.personas.getDefault().id === helloWorldAssistantId &&
-      context.personas.get("system/general")
+      context.capability("borg.personas", "^1").getDefault().id === helloWorldAssistantId &&
+      context.capability("borg.personas", "^1").get("system/general")
     ) {
-      await context.personas.setDefault("system/general");
+      await context.capability("borg.personas", "^1").setDefault("system/general");
     }
     await ensureWorkspaces(context, chats);
     const snapshotCommand = context.bus.handle(helloWorldSnapshot, async () => project(context, chats));
@@ -79,7 +79,7 @@ export default definePlugin({
       signal.throwIfAborted();
       const action = actInputSchema.parse(input);
       if (action.tool === preferModelToolId) {
-        await context.personas.update(helloWorldAssistantId, {
+        await context.capability("borg.personas", "^1").update(helloWorldAssistantId, {
           preferredModels: [action.preferenceId],
         });
         return {
@@ -89,13 +89,13 @@ export default definePlugin({
       }
       if (action.tool === newChatToolId) {
         const chat = await chats.create();
-        context.workspace.allocate(chat.id);
+        context.capability("borg.workspace", "^1").allocate(chat.id);
       } else if (action.tool === openChatToolId) {
         await chats.open(action.chatId);
       } else if (action.tool === deleteChatToolId) {
         const current = await chats.remove(action.chatId);
-        await context.workspace.release(action.chatId);
-        context.workspace.allocate(current.id);
+        await context.capability("borg.workspace", "^1").release(action.chatId);
+        context.capability("borg.workspace", "^1").allocate(current.id);
       } else {
         const effect = await apply(context, chats, action);
         return {
@@ -126,7 +126,7 @@ function sameTools(left: readonly string[], right: readonly string[]): boolean {
 
 async function ensureWorkspaces(context: PluginContext, chats: ChatWriter): Promise<void> {
   for (const chat of await chats.list()) {
-    context.workspace.allocate(chat.id);
+    context.capability("borg.workspace", "^1").allocate(chat.id);
   }
 }
 
@@ -166,11 +166,11 @@ async function scopedInvoke(
 
 async function project(context: PluginContext, chats: ChatWriter) {
   const chat = await chats.read();
-  const persona = context.personas.get(chat.personaId);
+  const persona = context.capability("borg.personas", "^1").get(chat.personaId);
   if (!persona) {
     throw new Error(`Persona ${chat.personaId} is unavailable`);
   }
-  const files = [...(await context.workspace.listFiles(chat.id))].sort((left, right) =>
+  const files = [...(await context.capability("borg.workspace", "^1").listFiles(chat.id))].sort((left, right) =>
     left.path.localeCompare(right.path),
   );
   return snapshotSchema.parse({

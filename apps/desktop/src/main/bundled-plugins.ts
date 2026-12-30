@@ -8,11 +8,12 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.a2a",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-a2a/main",
       "ui": "@borg/plugin-a2a/ui",
       "permissions": [
+        "a2a.read",
         "loops.start",
         "personas.read",
         "tools.invoke",
@@ -38,7 +39,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.anthropic",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-anthropic/main",
       "ui": "@borg/plugin-anthropic/ui",
@@ -71,7 +72,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.azure",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-azure/main",
       "ui": "@borg/plugin-azure/ui",
@@ -104,7 +105,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.bots",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-bots/main",
       "ui": "@borg/plugin-bots/ui",
@@ -150,7 +151,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.channel.discord",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-channel-discord/main",
       "ui": "@borg/plugin-channel-discord/ui",
@@ -183,7 +184,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.channel.google",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-channel-google/main",
       "ui": "@borg/plugin-channel-google/ui",
@@ -217,7 +218,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.channel.imap",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-channel-imap/main",
       "ui": "@borg/plugin-channel-imap/ui",
@@ -247,7 +248,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.channel.m365",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-channel-m365/main",
       "ui": "@borg/plugin-channel-m365/ui",
@@ -281,7 +282,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.channel.mock",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-channel-mock/main",
       "permissions": [
@@ -306,7 +307,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.channel.slack",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-channel-slack/main",
       "ui": "@borg/plugin-channel-slack/ui",
@@ -339,7 +340,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.chat",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-chat/main",
       "ui": "@borg/plugin-chat/ui",
@@ -401,7 +402,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.coinbase",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-coinbase/main",
       "ui": "@borg/plugin-coinbase/ui",
@@ -434,7 +435,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.config.sqlite",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-config-sqlite/main",
       "permissions": [
@@ -454,7 +455,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.context-map",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-context-map/main",
       "permissions": [
@@ -475,7 +476,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.copilot",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-copilot/main",
       "ui": "@borg/plugin-copilot/ui",
@@ -512,7 +513,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.feedback",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-feedback/main",
       "ui": "@borg/plugin-feedback/ui",
@@ -550,7 +551,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.graphs",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-graphs/main",
       "ui": "@borg/plugin-graphs/ui",
@@ -614,7 +615,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.hello",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-hello/main",
       "ui": "@borg/plugin-hello/ui",
@@ -641,7 +642,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.mcp",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-mcp/main",
       "ui": "@borg/plugin-mcp/ui",
@@ -677,7 +678,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.mcp-apps",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-mcp-apps/main",
       "ui": "@borg/plugin-mcp-apps/ui",
@@ -708,7 +709,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.memory.knowledge",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-memory-knowledge/main",
       "permissions": [
@@ -728,7 +729,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.mock-llm",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-mock-llm/main",
       "ui": "@borg/plugin-mock-llm/ui",
@@ -753,7 +754,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.ollama",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-ollama/main",
       "ui": "@borg/plugin-ollama/ui",
@@ -784,7 +785,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.openai",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-openai/main",
       "ui": "@borg/plugin-openai/ui",
@@ -817,7 +818,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.openrouter",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-openrouter/main",
       "ui": "@borg/plugin-openrouter/ui",
@@ -850,7 +851,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.personas",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-personas/main",
       "ui": "@borg/plugin-personas/ui",
@@ -876,7 +877,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.remote",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-remote/main",
       "ui": "@borg/plugin-remote/ui",
@@ -908,7 +909,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.search.brave",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-search-brave/main",
       "ui": "@borg/plugin-search-brave/ui",
@@ -939,7 +940,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.search.tavily",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-search-tavily/main",
       "ui": "@borg/plugin-search-tavily/ui",
@@ -970,7 +971,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.secrets.dev",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-secrets-dev/main",
       "ui": "@borg/plugin-secrets-dev/ui",
@@ -998,7 +999,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.secrets.os",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-secrets-os/main",
       "ui": "@borg/plugin-secrets-os/ui",
@@ -1026,7 +1027,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.security.prompt-injection",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-security-prompt-injection/main",
       "permissions": [
@@ -1046,7 +1047,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.themes",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-themes/main",
       "ui": "@borg/plugin-themes/ui",
@@ -1067,7 +1068,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.tools.core",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-tools-core/main",
       "permissions": [
@@ -1089,7 +1090,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.tools.echo",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-tools-echo/main",
       "permissions": [
@@ -1109,7 +1110,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "borg.usage",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/plugin-usage/main",
       "ui": "@borg/plugin-usage/ui",
@@ -1131,7 +1132,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "example.hello-world",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/example-hello-world/main",
       "ui": "@borg/example-hello-world/ui",
@@ -1164,7 +1165,7 @@ export const bundledMainPlugins: readonly PluginSource[] = [
       "id": "example.print-bench",
       "version": "0.1.0",
       "engines": {
-        "borg": "^0.1.0"
+        "borg": "^0.2.0"
       },
       "main": "@borg/example-print-bench/main",
       "ui": "@borg/example-print-bench/ui",
