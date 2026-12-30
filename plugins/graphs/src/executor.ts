@@ -20,6 +20,8 @@ import {
   graphStepCompleted,
   type GraphDefinition,
   type GraphInstance,
+  type GraphPage,
+  type GraphSummary,
   type GraphNode,
   type GraphNodeState,
 } from "./contract";
@@ -27,12 +29,14 @@ import {
   IndeterminateModelCallError,
   type Disposable,
   type PluginContext,
+  type StoreTransactionOperation,
   type ParentExecutionGrant,
   z,
 } from "@borg-agent/plugin-sdk";
 import type { GraphStepContribution, GraphTriggerContribution } from "@borg-agent/plugin-sdk/capabilities";
 import { createHash, randomUUID } from "node:crypto";
 
+import { archiveKey, readPage, summarize, summaryWrites } from "./history";
 import { GRAPH_ENGINE_ID, resolveGraphEngineId } from "./engine-id";
 
 export { GRAPH_ENGINE_ID };
@@ -918,23 +922,23 @@ export class GraphEngine {
     }
   }
 
-  listInstances(graphId?: string, sessionId?: string): GraphInstance[] {
+  listRunning(sessionId?: string): GraphSummary[] {
     return [...this.#instances.values()]
-      .map(({ instance }) => instance)
-      .filter(
-        (instance) =>
-          (graphId === undefined || instance.graphId === graphId) &&
-          (sessionId === undefined || instance.sessionId === sessionId),
-      )
-      .map((instance) => graphInstanceSchema.parse(asJsonValue(instance)))
+      .filter((record) => !this.#isTerminal(record) &&
+        (sessionId === undefined || record.instance.sessionId === sessionId))
+      .map(({ instance }) => summarize(instance))
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 
-  getInstance(instanceId: string): GraphInstance | null {
-    const instance = this.#instances.get(instanceId)?.instance;
-    return instance
-      ? graphInstanceSchema.parse(asJsonValue(instance))
-      : null;
+  listInstances(page: GraphPage = {}) {
+    return readPage(this.context.store, page);
+  }
+
+  async getInstance(instanceId: string): Promise<GraphInstance | null> {
+    const live = this.#instances.get(instanceId)?.instance;
+    if (live) return graphInstanceSchema.parse(live);
+    const stored = await this.context.store.get(archiveKey(instanceId));
+    return stored === undefined ? null : persistedInstanceSchema.parse(stored).instance;
   }
 
   async saveDefinition(candidate: unknown): Promise<GraphDefinition> {
@@ -1103,23 +1107,7 @@ export class GraphEngine {
     this.context.capability("borg.workspace", "^1").allocate(instanceId);
     try {
       await this.#registerToolScope(record);
-      if (persistence) {
-        const persisted = this.#serializedInstance(record);
-        await this.context.store.transaction([
-          {
-            type: "set",
-            key: `${INSTANCE_PREFIX}${record.instance.id}`,
-            value: asJsonValue(persisted),
-          },
-          {
-            type: "set",
-            key: persistence.dedupKey,
-            value: persistence.dedupValue,
-          },
-        ]);
-      } else {
-        await this.#persistInstance(record);
-      }
+      await this.#persistInstance(record, persistence);
     } catch (error) {
       await this.#disposeToolScope(instanceId);
       await this.context.capability("borg.workspace", "^1").release(instanceId).catch(() => undefined);
@@ -1195,14 +1183,10 @@ export class GraphEngine {
     });
     for (const definition of matching) {
       const dedupKey = `${INBOUND_DEDUP_PREFIX}${definition.id}/${payload.id}`;
-      if (
-        this.#inboundMessages.has(dedupKey) ||
-        (await this.context.store.get(dedupKey)) !== undefined
-      ) {
-        continue;
-      }
+      if (this.#inboundMessages.has(dedupKey)) continue;
       this.#inboundMessages.add(dedupKey);
       try {
+        if ((await this.context.store.get(dedupKey)) !== undefined) continue;
         await this.launch(
           {
             graphId: definition.id,
@@ -1447,17 +1431,25 @@ export class GraphEngine {
     ]);
   }
 
-  async #persistInstance(record: InstanceRecord): Promise<void> {
-    const persisted = this.#serializedInstance(record);
-    await this.context.store.set(
-      `${INSTANCE_PREFIX}${record.instance.id}`,
-      asJsonValue(persisted),
-    );
-  }
-
-  #serializedInstance(record: InstanceRecord): InstanceRecord {
-    graphInstanceSchema.parse(record.instance);
-    return persistedInstanceSchema.parse(record);
+  async #persistInstance(
+    record: InstanceRecord,
+    inbound?: { readonly dedupKey: string; readonly dedupValue: GraphJson },
+  ): Promise<void> {
+    const persisted = persistedInstanceSchema.parse(record);
+    const { instance } = persisted;
+    const archive = this.#isTerminal(persisted) && !persisted.pendingClose &&
+      (instance.status === "cancelled" || persisted.terminalAnnounced);
+    const key = `${INSTANCE_PREFIX}${instance.id}`;
+    const operations: StoreTransactionOperation[] = [
+      { type: "set", key: archive ? archiveKey(instance.id) : key, value: asJsonValue(persisted) },
+      ...summaryWrites(instance),
+    ];
+    if (archive) operations.push({ type: "delete", key });
+    if (inbound) {
+      operations.push({ type: "set", key: inbound.dedupKey, value: inbound.dedupValue });
+    }
+    await this.context.store.transaction(operations);
+    if (archive) this.#instances.delete(instance.id);
   }
 
   async #checkpoint(record: InstanceRecord, emit = true): Promise<void> {

@@ -120,6 +120,23 @@ describe("persistence facades", () => {
     });
   });
 
+  it("validates page bounds and enforces the store cursor", async () => {
+    const registry = new PersistenceRegistry();
+    const provider = new MemoryConfigStore();
+    registry.registerConfigStore("test.config", provider);
+    const store = new StoreFacade(registry);
+    expect(() => store.list("test", "runs/", { limit: 0 })).toThrow(/limit/);
+    expect(() => store.list("test", "runs/", { limit: 2, after: "other/" })).toThrow(/prefix/);
+    const list = vi.spyOn(provider, "listStore");
+    await store.list("test", "runs/", { limit: 2, after: "runs/2" });
+    expect(list).toHaveBeenCalledWith("test", "runs/", { limit: 2, after: "runs/2" });
+    await store.set("test", "runs/1", 1);
+    await expect(store.list("test", "runs/", { limit: 2, after: "runs/1" }))
+      .rejects.toThrow(/out-of-order/);
+    await store.set("test", "runs/2", 2);
+    await expect(store.list("test", "runs/", { limit: 1 })).rejects.toThrow(/limit/);
+  });
+
   it("serializes concurrent config patches for one plugin", async () => {
     const registry = new PersistenceRegistry();
     const provider = new MemoryConfigStore();

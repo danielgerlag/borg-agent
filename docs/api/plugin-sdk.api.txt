@@ -4,12 +4,12 @@
 // dist/capabilities.d.ts
 import type { z } from "zod";
 import type { ChannelAttachmentHandle, ChannelCapacity, CostSummary, DataClassification, ExecutionCloseInput, ExecutionId, ExecutionObservationInput, ExecutionResumeBindInput, ExecutionRootBindInput, ExecutionSecuritySummary, ExecutionSubject, ModelMessage, ParentExecutionGrant, Persona, PromptScanFinding, PromptScanStage, Skill, WorkspaceFile, WorkspaceImportResult, WorkspacePreview } from "@borg-agent/contracts";
-import type { Disposable, JsonValue, StoreEntry, StoreTransactionOperation } from "./index";
+import type { Disposable, JsonValue, StoreEntry, StorePage, StoreTransactionOperation } from "./index";
 export interface ConfigStoreProvider {
     readConfig(namespace: string): Promise<unknown | undefined>;
     writeConfig(namespace: string, value: JsonValue): Promise<void>;
     getStore(namespace: string, key: string): Promise<JsonValue | undefined>;
-    listStore(namespace: string, prefix: string): Promise<readonly StoreEntry[]>;
+    listStore(namespace: string, prefix: string, page?: StorePage): Promise<readonly StoreEntry[]>;
     applyStoreTransaction(namespace: string, operations: readonly StoreTransactionOperation[]): Promise<void>;
 }
 export interface SecretStoreProvider {
@@ -543,6 +543,11 @@ export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | {
     readonly [key: string]: JsonValue;
 } | readonly JsonValue[];
+/** Read up to limit entries in UTF-8 key order, excluding the last key of the previous page. */
+export interface StorePage {
+    readonly limit: number;
+    readonly after?: string;
+}
 export interface StoreEntry {
     readonly key: string;
     readonly value: JsonValue;
@@ -564,7 +569,7 @@ export interface PluginStore {
     get(key: string): Promise<JsonValue | undefined>;
     set(key: string, value: JsonValue): Promise<void>;
     delete(key: string): Promise<void>;
-    list(prefix?: string): Promise<readonly StoreEntry[]>;
+    list(prefix?: string, page?: StorePage): Promise<readonly StoreEntry[]>;
     transaction(operations: readonly StoreTransactionOperation[]): Promise<void>;
 }
 export interface PluginSecrets {

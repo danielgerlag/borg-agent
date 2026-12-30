@@ -463,15 +463,15 @@ output: { instanceId: string }
 
 // borg.graphs.listRunning
 input: { sessionId?: string }
-output: {
-  instances: Array<{
-    instanceId: string;
-    graphId: string;
-    sessionId?: string;
-    status: "running" | "paused" | "waiting";
-    startedAt: string;
-  }>;
-}
+output: { instances: GraphSummary[] }
+
+// borg.graphs.listInstances
+input: { graphId?: string, cursor?: string, limit?: number }
+output: { instances: GraphSummary[], nextCursor?: string }
+
+// borg.graphs.getInstance
+input: { instanceId: string }
+output: { instance: GraphInstance | null }
 
 // borg.chat.append
 input: {
@@ -898,6 +898,12 @@ Logical persisted collections are:
 - trigger deduplication and schedule/event cursors.
 
 The plugin uses transactional `ctx.store` checkpoints. The kernel does not know this schema.
+
+### Run history and retention
+
+Graph history and inbound deduplication keys are retained indefinitely by default. Deleting a definition leaves past runs intact. Each checkpoint writes the run and compact global and per-graph summaries atomically. After execution closure and any required chat announcement, the plugin moves the full record to the archive in the same transaction that removes its recovery entry. Startup reads current definitions and recoverable runs, including outstanding closes and announcements.
+
+`borg.graphs.listInstances` returns 25 summaries by default (1–100 per page). Pass `nextCursor` back as `cursor` with the same graph filter. Pages follow descending creation time, then ascending run ID. Changes to status cannot move a run between pages. `borg.graphs.listRunning` lists all live summaries independently of history pagination. Fetch input, output, errors and step checkpoints with `borg.graphs.getInstance` or the `graphs.inspect` tool. SQLite reads only the indexed key range requested and applies the limit before JSON decoding.
 
 ### Executor
 

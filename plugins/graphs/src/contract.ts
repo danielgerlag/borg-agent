@@ -165,6 +165,22 @@ export const graphInstanceSchema = z
 
 export type GraphInstance = z.infer<typeof graphInstanceSchema>;
 
+export const graphSummarySchema = graphInstanceSchema.omit({
+  input: true,
+  variables: true,
+  nodeStates: true,
+  output: true,
+  error: true,
+});
+export type GraphSummary = z.infer<typeof graphSummarySchema>;
+
+export const graphPageSchema = z.object({
+  graphId: graphDefinitionSchema.shape.id.optional(),
+  cursor: z.string().regex(/^\d{16}_[a-f0-9-]{36}$/).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+}).strict();
+export type GraphPage = z.infer<typeof graphPageSchema>;
+
 export const graphsSaveDefinition = defineCommand({
   id: "borg.graphs.saveDefinition",
   input: z.object({ definition: graphDefinitionSchema }).strict(),
@@ -241,13 +257,16 @@ export const graphsLaunch = defineCommand({
 export const graphsListRunning = defineCommand({
   id: "borg.graphs.listRunning",
   input: z.object({ sessionId: z.string().uuid().optional() }).strict(),
-  output: z.object({ instances: z.array(graphInstanceSchema) }).strict(),
+  output: z.object({ instances: z.array(graphSummarySchema) }).strict(),
 });
 
 export const graphsListInstances = defineCommand({
   id: "borg.graphs.listInstances",
-  input: z.object({ graphId: z.string().min(1).optional() }).strict(),
-  output: z.object({ instances: z.array(graphInstanceSchema) }).strict(),
+  input: graphPageSchema,
+  output: z.object({
+    instances: z.array(graphSummarySchema),
+    nextCursor: z.string().optional(),
+  }).strict(),
 });
 
 export const graphsGetInstance = defineCommand({

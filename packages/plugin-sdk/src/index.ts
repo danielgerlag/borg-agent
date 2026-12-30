@@ -74,6 +74,12 @@ export type JsonValue =
   | { readonly [key: string]: JsonValue }
   | readonly JsonValue[];
 
+/** Read up to limit entries in UTF-8 key order, excluding the last key of the previous page. */
+export interface StorePage {
+  readonly limit: number;
+  readonly after?: string;
+}
+
 export interface StoreEntry {
   readonly key: string;
   readonly value: JsonValue;
@@ -104,7 +110,7 @@ export interface PluginStore {
   get(key: string): Promise<JsonValue | undefined>;
   set(key: string, value: JsonValue): Promise<void>;
   delete(key: string): Promise<void>;
-  list(prefix?: string): Promise<readonly StoreEntry[]>;
+  list(prefix?: string, page?: StorePage): Promise<readonly StoreEntry[]>;
   transaction(operations: readonly StoreTransactionOperation[]): Promise<void>;
 }
 

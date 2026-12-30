@@ -4,6 +4,7 @@ import type {
   JsonValue,
   PluginDefinition,
   StoreEntry,
+  StorePage,
   StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 
@@ -291,19 +292,40 @@ export class StoreFacade {
     return this.transaction(pluginId, [{ type: "delete", key }]);
   }
 
-  list(pluginId: string, prefix = ""): Promise<readonly StoreEntry[]> {
+  list(pluginId: string, prefix = "", page?: StorePage): Promise<readonly StoreEntry[]> {
     if (prefix.includes("\0")) {
       throw new Error("Store prefix cannot contain NUL");
     }
-    return this.#list(pluginId, prefix);
+    if (page) {
+      if (!Number.isSafeInteger(page.limit) || page.limit < 1) {
+        throw new Error("Store page limit must be a positive integer");
+      }
+      if (page.after !== undefined) {
+        assertKey(page.after, "Store cursor");
+        if (!page.after.startsWith(prefix)) {
+          throw new Error("Store cursor is outside the requested prefix");
+        }
+      }
+    }
+    return this.#list(pluginId, prefix, page);
   }
 
-  async #list(pluginId: string, prefix: string): Promise<readonly StoreEntry[]> {
-    const entries = await this.registry.getConfigStore().listStore(pluginId, prefix);
+  async #list(pluginId: string, prefix: string, page?: StorePage): Promise<readonly StoreEntry[]> {
+    const entries = await this.registry.getConfigStore().listStore(pluginId, prefix, page);
+    if (page && entries.length > page.limit) {
+      throw new Error("Config store exceeded the requested page limit");
+    }
+    let previous = page?.after;
     return entries.map((entry) => {
       assertKey(entry.key, "Store entry key");
       if (!entry.key.startsWith(prefix)) {
         throw new Error("Config store returned an entry outside the requested prefix");
+      }
+      if (page) {
+        if (previous !== undefined && Buffer.compare(Buffer.from(previous), Buffer.from(entry.key)) >= 0) {
+          throw new Error("Config store returned an out-of-order page");
+        }
+        previous = entry.key;
       }
       return {
         key: entry.key,

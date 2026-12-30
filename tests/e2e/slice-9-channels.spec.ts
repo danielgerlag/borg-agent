@@ -131,10 +131,12 @@ test("starts an explicitly bound graph from mock channel inbound", async () => {
       page.evaluate(async ({ id }) => {
         const result = (await window.borg.command.invoke("borg.graphs.listInstances", {
           graphId: id,
-        })) as { instances: Array<{ status: string; input: Record<string, unknown> }> };
-        return result.instances.map((instance) => ({
-          status: instance.status,
-          content: instance.input.text,
+        })) as { instances: Array<{ id: string; status: string }> };
+        return Promise.all(result.instances.map(async ({ id, status }) => {
+          const { instance } = await window.borg.command.invoke("borg.graphs.getInstance", {
+            instanceId: id,
+          }) as { instance: { input: Record<string, unknown> } };
+          return { status, content: instance.input.text };
         }));
       }, { id: graphId }),
     )

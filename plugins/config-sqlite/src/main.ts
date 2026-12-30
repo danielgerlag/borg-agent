@@ -2,6 +2,7 @@ import {
   definePlugin,
   type JsonValue,
   type StoreEntry,
+  type StorePage,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
@@ -9,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-class SqliteConfigStore implements ConfigStoreProvider {
+export class SqliteConfigStore implements ConfigStoreProvider {
   readonly #database: DatabaseSync;
 
   constructor(filename: string) {
@@ -59,19 +60,24 @@ class SqliteConfigStore implements ConfigStoreProvider {
     return row ? (JSON.parse(row.value) as JsonValue) : undefined;
   }
 
-  async listStore(namespace: string, prefix: string): Promise<readonly StoreEntry[]> {
+  async listStore(namespace: string, prefix: string, page?: StorePage): Promise<readonly StoreEntry[]> {
+    // BINARY collation compares UTF-8 bytes. FF exceeds any valid suffix, so
+    // the primary key bounds both ends of the scan even for literal % and _.
     const rows = this.#database
-      .prepare("SELECT key, value FROM plugin_store WHERE namespace = ? ORDER BY key")
-      .all(namespace) as unknown as readonly {
+      .prepare(`
+        SELECT key, value FROM plugin_store
+        WHERE namespace = ? AND key ${page?.after === undefined ? ">=" : ">"} ?
+          AND key < CAST(? || X'FF' AS TEXT)
+        ORDER BY key LIMIT ?
+      `)
+      .all(namespace, page?.after ?? prefix, prefix, page?.limit ?? -1) as unknown as readonly {
       readonly key: string;
       readonly value: string;
     }[];
-    return rows
-      .filter(({ key }) => key.startsWith(prefix))
-      .map(({ key, value }) => ({
-        key,
-        value: JSON.parse(value) as JsonValue,
-      }));
+    return rows.map(({ key, value }) => ({
+      key,
+      value: JSON.parse(value) as JsonValue,
+    }));
   }
 
   async applyStoreTransaction(

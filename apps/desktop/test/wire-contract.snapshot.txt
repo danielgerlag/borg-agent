@@ -62,8 +62,8 @@ command borg.graphs.launch timeout=- input=af1c1813c2bc58be output=28d48badaac4a
 command borg.graphs.listCatalog timeout=- input=b989db56556fc123 output=db27dac1854880b6
 command borg.graphs.listContributions timeout=- input=b989db56556fc123 output=3774630bad4092cd
 command borg.graphs.listDefinitions timeout=- input=b989db56556fc123 output=9065f247d3125bbf
-command borg.graphs.listInstances timeout=- input=f6d91cbe68492a2e output=1c948c1aaff3c480
-command borg.graphs.listRunning timeout=- input=34b60c83be78ffdd output=1c948c1aaff3c480
+command borg.graphs.listInstances timeout=- input=a5b1927538354ffa output=0ee7850f90ebbc1a
+command borg.graphs.listRunning timeout=- input=34b60c83be78ffdd output=15752b84cd74a159
 command borg.graphs.saveDefinition timeout=- input=4af8973c41b94e2f output=4af8973c41b94e2f
 command borg.hello.getStatus timeout=- input=b989db56556fc123 output=6f7c4ca5008ba605
 command borg.mcp.getStatus timeout=- input=a0c3d13ef72fb8c2 output=b78f38c1e24ca3bf
@@ -204,6 +204,8 @@ schema graphInstanceSchema a2b46d3b699f977e
 schema graphInstanceStatusSchema def97156fe505081
 schema graphNodeSchema e6f6b035f55ac2a7
 schema graphNodeStateSchema b46b31c6191c1d5f
+schema graphPageSchema a5b1927538354ffa
+schema graphSummarySchema 86bca29d439f8e6b
 schema graphToolCatalogEntrySchema 7ddb74b6524745cf
 schema graphTriggerKindSchema db6b690c4362d2bb
 schema graphValueMapSchema c350b68516a9b884

@@ -19,7 +19,7 @@ import {
   graphValueMapSchema,
   type AssistQuestion,
   type GraphDefinition,
-  type GraphInstance,
+  type GraphSummary,
   type GraphNode,
 } from "./contract";
 import { type Disposable } from "@borg-agent/plugin-sdk";
@@ -357,7 +357,7 @@ function graphElements(
   ];
 }
 
-function statusLabel(status: GraphInstance["status"]): string {
+function statusLabel(status: GraphSummary["status"]): string {
   switch (status) {
     case "running":
       return "Running";
@@ -1908,7 +1908,7 @@ export default defineUiPlugin<Component>({
 
     const RunningGraphs: Component = () => {
       const [instances, setInstances] =
-        createSignal<readonly GraphInstance[]>([]);
+        createSignal<readonly GraphSummary[]>([]);
       const [loading, setLoading] = createSignal(true);
       const [error, setError] = createSignal<string>();
       const subscriptions: Disposable[] = [];

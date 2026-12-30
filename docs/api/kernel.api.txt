@@ -852,7 +852,7 @@ export declare class NotificationService {
 
 // dist/persistence.d.ts
 import type { ConfigStoreProvider, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
-import type { Disposable, JsonValue, PluginDefinition, StoreEntry, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
+import type { Disposable, JsonValue, PluginDefinition, StoreEntry, StorePage, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
 type ConfigSchema = NonNullable<PluginDefinition["configSchema"]>;
 type ConfigDocument = Readonly<Record<string, unknown>>;
 type ConfigListener = (config: ConfigDocument) => void | Promise<void>;
@@ -882,7 +882,7 @@ export declare class StoreFacade {
     get(pluginId: string, key: string): Promise<JsonValue | undefined>;
     set(pluginId: string, key: string, value: JsonValue): Promise<void>;
     delete(pluginId: string, key: string): Promise<void>;
-    list(pluginId: string, prefix?: string): Promise<readonly StoreEntry[]>;
+    list(pluginId: string, prefix?: string, page?: StorePage): Promise<readonly StoreEntry[]>;
     transaction(pluginId: string, operations: readonly StoreTransactionOperation[]): Promise<void>;
 }
 export declare class SecretFacade {

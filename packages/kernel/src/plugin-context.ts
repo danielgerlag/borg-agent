@@ -183,7 +183,7 @@ function bindStorage(scope: Scope): Pick<Services, "config" | "store" | "secrets
       get: (key) => requireStore().get(manifest.id, key),
       set: (key, value) => requireStore().set(manifest.id, key, value),
       delete: (key) => requireStore().delete(manifest.id, key),
-      list: (prefix) => requireStore().list(manifest.id, prefix),
+      list: (prefix, page) => requireStore().list(manifest.id, prefix, page),
       transaction: (operations) =>
         requireStore().transaction(manifest.id, operations),
     },
