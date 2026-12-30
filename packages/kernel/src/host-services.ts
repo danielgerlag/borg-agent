@@ -58,11 +58,14 @@ export interface HostServiceContext {
   readonly logError: (message: string, error: unknown) => void;
 }
 
-/** Only trusted hosts can interpret model output as executable code. */
-export interface HostLoopStrategy extends LoopStrategyContribution {
-  readonly instruction?: string;
-  parseCode?(content: string): { language: "javascript" | "python"; source: string } | undefined;
-}
+/** Only a host-installed provider receives trusted run resources. */
+export type HostLoopStrategy = LoopStrategyContribution | {
+  readonly id: string;
+  create(run: {
+    readonly profileStrategy: string | undefined;
+    readonly workspaceRoot: string | undefined;
+  }): LoopStrategyContribution & { readonly instruction?: string };
+};
 
 export interface HostModules {
   readonly strategies?: readonly HostLoopStrategy[];

@@ -41,7 +41,7 @@ export {
   type InteractionWait,
   type SafetyInteractionRequest,
 } from "./interaction-service";
-export { LoopManager } from "./loop-manager";
+export { LoopManager, type LoopManagerOptions } from "./loop-manager";
 export { MemoryFacade } from "./memory-facade";
 export {
   DurableModelCallJournal,

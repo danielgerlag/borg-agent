@@ -304,14 +304,16 @@ export interface HostServiceContext {
     readonly openExternal: ((url: string) => Promise<void>) | undefined;
     readonly logError: (message: string, error: unknown) => void;
 }
-/** Only trusted hosts can interpret model output as executable code. */
-export interface HostLoopStrategy extends LoopStrategyContribution {
-    readonly instruction?: string;
-    parseCode?(content: string): {
-        language: "javascript" | "python";
-        source: string;
-    } | undefined;
-}
+/** Only a host-installed provider receives trusted run resources. */
+export type HostLoopStrategy = LoopStrategyContribution | {
+    readonly id: string;
+    create(run: {
+        readonly profileStrategy: string | undefined;
+        readonly workspaceRoot: string | undefined;
+    }): LoopStrategyContribution & {
+        readonly instruction?: string;
+    };
+};
 export interface HostModules {
     readonly strategies?: readonly HostLoopStrategy[];
     readonly services: HostServices;
@@ -336,7 +338,7 @@ export type { CostSummary } from "@borg-agent/contracts";
 export { satisfiesBorgEngine } from "./engine-range";
 export { CommandInvocationError, PluginLoadError } from "./errors";
 export { InteractionCancelledError, InteractionService, InteractionTimedOutError, type InteractionWait, type SafetyInteractionRequest, } from "./interaction-service";
-export { LoopManager } from "./loop-manager";
+export { LoopManager, type LoopManagerOptions } from "./loop-manager";
 export { MemoryFacade } from "./memory-facade";
 export { DurableModelCallJournal, IndeterminateModelCallError, ModelGateway, ModelInputDeniedError, ModelOperationConflictError, ModelOutputDeniedError, ModelProviderFailedError, type ModelGatewayOptions, type ModelGatewayPrincipal, type ModelGatewayObserver, type ProviderDispatchPermit, } from "./model-gateway";
 export { SkillService } from "./skill-service";
@@ -411,18 +413,22 @@ import { ModelGateway } from "./model-gateway";
 import type { PromptAssembler } from "./prompt-assembler";
 import { ToolService } from "./tool-service";
 import type { WorkspaceService } from "./workspace-service";
+export interface LoopManagerOptions {
+    readonly canInvokeTools?: (pluginId: string) => boolean;
+    readonly profiles?: HostServices["personas"];
+    readonly prompts?: PromptAssembler;
+    readonly workspaces?: WorkspaceService;
+    /** First provider is the default when neither the run nor the profile selects one. */
+    readonly strategies?: readonly HostLoopStrategy[] | undefined;
+}
 export declare class LoopManager {
     #private;
     readonly models: ModelGateway;
     readonly executions: ExecutionSecurityService;
     readonly tools: ToolService;
     readonly costs: HostServices["costs"];
-    readonly canInvokeTools: (pluginId: string) => boolean;
-    readonly personas?: HostServices["personas"];
-    readonly prompts?: PromptAssembler | undefined;
-    readonly workspaces?: WorkspaceService | undefined;
-    readonly sandboxes?: HostServices["sandbox"];
-    constructor(models: ModelGateway, executions: ExecutionSecurityService, tools: ToolService, costs: HostServices["costs"], canInvokeTools?: (pluginId: string) => boolean, personas?: HostServices["personas"], prompts?: PromptAssembler | undefined, workspaces?: WorkspaceService | undefined, sandboxes?: HostServices["sandbox"], strategies?: readonly HostLoopStrategy[]);
+    private readonly options;
+    constructor(models: ModelGateway, executions: ExecutionSecurityService, tools: ToolService, costs: HostServices["costs"], options?: LoopManagerOptions);
     registerStrategy(pluginId: string, contribution: LoopStrategyContribution): Disposable;
     start(candidate: LoopStartInput, ownerPluginId?: string, ownerSignal?: AbortSignal, toolInvocationAllowed?: boolean): Promise<LoopRunSnapshot>;
     get(runId: string, requesterPluginId?: string): LoopRunSnapshot | undefined;

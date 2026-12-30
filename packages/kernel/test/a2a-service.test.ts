@@ -1,3 +1,4 @@
+import { react } from "../../../plugins/loop-strategies/src";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -47,8 +48,11 @@ async function createA2ARuntime(options?: {
     runtime.executions,
     runtime.tools,
     runtime.costs,
-    (pluginId) => pluginId === "kernel.loop" || pluginId === A2A_OWNER_PLUGIN_ID,
-    personas,
+    {
+      canInvokeTools: (pluginId) => pluginId === "kernel.loop" || pluginId === A2A_OWNER_PLUGIN_ID,
+      profiles: personas,
+      strategies: [react],
+    },
   );
   runtime.models.registerProvider("borg.mock-llm", {
     id: "borg.mock-llm",
@@ -258,11 +262,13 @@ describe("A2AService", () => {
       security.executions,
       security.tools,
       security.costs,
-      (pluginId) =>
-        pluginId === "kernel.loop" || pluginId === A2A_OWNER_PLUGIN_ID,
-      personas,
-      undefined,
-      workspaces,
+      {
+        canInvokeTools: (pluginId) =>
+          pluginId === "kernel.loop" || pluginId === A2A_OWNER_PLUGIN_ID,
+        profiles: personas,
+        workspaces,
+        strategies: [react],
+      },
     );
     security.models.registerProvider("borg.mock-llm", {
       id: "borg.mock-llm",

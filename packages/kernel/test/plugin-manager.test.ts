@@ -1,3 +1,4 @@
+import { react } from "../../../plugins/loop-strategies/src";
 import {
   channelInboundMessage,
   defineCommand,
@@ -1310,7 +1311,7 @@ describe("PluginManager", () => {
       egress: TEST_PROVIDER_EGRESS,
       complete,
     });
-    const loops = new LoopManager(models, executions, tools, costs);
+    const loops = new LoopManager(models, executions, tools, costs, { strategies: [react] });
     const startLater = defineCommand({
       id: "test.start-later",
       input: z.object({}).strict(),
@@ -1371,7 +1372,7 @@ describe("PluginManager", () => {
     const bus = new CommandEventBus();
     const { costs, executions, models, tools } = createModelRuntime();
     const advertisedTools = vi.fn<(toolIds: readonly string[]) => void>();
-    const loops = new LoopManager(models, executions, tools, costs);
+    const loops = new LoopManager(models, executions, tools, costs, { strategies: [react] });
     const http = new NetworkService({
       fetch: vi.fn(async () => new Response("ok")),
     });

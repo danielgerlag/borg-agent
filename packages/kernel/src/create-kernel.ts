@@ -252,7 +252,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     bus, store, config, secrets, classification, scanners, authorizer, skills,
     workspaces, fallbackPreferences, hostVersion: KERNEL_VERSION, openExternal, logError,
   });
-  const { costs, personas, sandbox } = modules?.services ?? {};
+  const { costs, personas } = modules?.services ?? {};
   const executions = new ExecutionSecurityService(store);
   const tools = new ToolService(interactions, {
     classification,
@@ -278,14 +278,14 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     executions,
     tools,
     costs,
-    (pluginId) =>
-      pluginId === "kernel.loop" ||
-      installedPlugins?.hasPermission(pluginId, "tools.invoke") === true,
-    personas,
-    prompts,
-    workspaces,
-    sandbox,
-    modules?.strategies,
+    {
+      canInvokeTools: (pluginId) => pluginId === "kernel.loop" ||
+        installedPlugins?.hasPermission(pluginId, "tools.invoke") === true,
+      profiles: personas,
+      prompts,
+      workspaces,
+      strategies: modules?.strategies,
+    },
   );
   const plugins = new PluginManager(bus, KERNEL_API_VERSION, {
     config,

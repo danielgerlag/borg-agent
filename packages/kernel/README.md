@@ -120,13 +120,15 @@ export const minimalDistribution = defineDistribution({
 
 A run accepts `maxTurns` from 1 to 128 and defaults to 8. Each model round counts once, including any resulting tool calls. The optional `maxHistoryMessages` (1 to 10,000) is a soft window for previous messages. The system instructions, current request and latest complete action survive compaction. A group of tool results stays with its assistant call. Unset the window to retain all history.
 
-The desktop host supplies ReAct and CodeAct from `@borg/plugin-loop-strategies/service`. A minimal kernel supports the default tool loop. Only a trusted host strategy and a matching persona can select sandbox execution. An explicit persona fixes the strategy for its runs.
+The desktop host supplies ReAct and CodeAct from `@borg/plugin-loop-strategies/service`. The first installed host strategy is the default. With no providers or selected strategy the kernel runs a single guarded model completion. To run a tool loop, install a strategy or select a plugin contribution by id. Only a trusted host strategy and a matching persona can select sandbox execution. An explicit persona fixes the strategy for its runs.
 
 To contribute a strategy, declare the `loops.strategy` permission and `loopStrategy` contribution kind. Register during activation using an id under the plugin's namespace.
 
 ```ts
 context.capability("borg.loopStrategies", "^1").register({
   id: "example.writer.short",
+  useTools: true,
+  decide: (_turn, completion) => completion.toolCallCount ? "tools" : "finish",
   beforeModel: () => "Answer in one paragraph.",
   async wrapModelCall({ signal }, next) {
     signal.throwIfAborted()
@@ -135,5 +137,7 @@ context.capability("borg.loopStrategies", "^1").register({
   onCompact: (_turn, discarded) => summarizeLocally(discarded),
 })
 ```
+
+The kernel passes approved content and a tool call count to `decide`. Return `"finish"` to release that answer, `"tools"` to dispatch the model's original calls under the run policy, or `{ observation }` to supply user-level feedback for another round. The kernel enforces the turn budget for all three paths.
 
 Select it using `strategyId` on a headless run or `loopStrategy` on a persona. The selected strategy can read discarded history, so install only trusted providers. Summary text and model hints are user content subject to normal scanning. Both `wrapModelCall` and `wrapToolCall` must await `next()` exactly once. The kernel keeps the original result or error, including scanner and approval denials. `afterTurn` runs after a completed round. Deactivation unregisters the strategy and cancels its live runs.

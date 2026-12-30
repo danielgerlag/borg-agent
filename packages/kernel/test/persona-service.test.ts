@@ -1,3 +1,4 @@
+import { react } from "../../../plugins/loop-strategies/src";
 import {
   type ConfigStoreProvider,
   type JsonValue,
@@ -162,9 +163,12 @@ describe("PersonaService", () => {
       executions,
       tools,
       costs,
-      () => false,
-      personas,
-      prompts,
+      {
+        canInvokeTools: () => false,
+        profiles: personas,
+        prompts,
+        strategies: [react],
+      },
     );
 
     const run = await loops.start(

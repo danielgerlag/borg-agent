@@ -528,6 +528,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
+      '@borg/plugin-loop-strategies':
+        specifier: workspace:*
+        version: link:../../plugins/loop-strategies
       '@borg/plugin-personas':
         specifier: workspace:*
         version: link:../../plugins/personas

@@ -21,6 +21,7 @@ export function desktopModules(context: HostServiceContext): HostModules {
   const { bus, store, secrets, config, openExternal, skills, workspaces, hostVersion } = context;
   const personas = new PersonaService(store, context.fallbackPreferences);
   const scheduler = new SchedulerCore();
+  const sandbox = new SandboxFactory();
   const processes = new ProcessSupervisor();
   const http = new NetworkService();
   const channels = new CommunicationService(
@@ -36,12 +37,12 @@ export function desktopModules(context: HostServiceContext): HostModules {
   let watch: Disposable | undefined;
 
   return {
-    strategies: [react, codeAct],
+    strategies: [react, codeAct(sandbox)],
     services: {
       personas, scheduler, processes, http, channels, webSockets, tls, oauth,
       graphContributions: new GraphContributionRegistry(),
       costs: new CostLedger(),
-      sandbox: new SandboxFactory(),
+      sandbox,
     },
     connect(loops) {
       a2a = new A2AService({ loops, personas, skills, workspaces, hostVersion });

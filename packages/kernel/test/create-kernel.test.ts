@@ -185,6 +185,8 @@ describe("createKernel", () => {
         activate(context) {
           context.capability("borg.loopStrategies", "^1").register({
             id: "test.strategy.short",
+            useTools: true,
+            decide: ({ turn }) => turn === 0 ? "tools" : "finish",
             beforeModel: () => "use the echo tool",
             afterTurn: ({ turn }) => { afterTurn(turn); },
             onCompact: compact,

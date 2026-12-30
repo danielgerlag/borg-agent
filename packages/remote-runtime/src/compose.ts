@@ -1,3 +1,4 @@
+import { react } from "@borg/plugin-loop-strategies/service";
 import { CostLedger } from "@borg/plugin-usage/service";
 import { PersonaService } from "@borg/plugin-personas/service";
 import {
@@ -437,10 +438,13 @@ export async function composeRuntime(options: {
     executions,
     tools,
     costs,
-    () => true,
-    personas,
-    prompts,
-    workspaces,
+    {
+      canInvokeTools: () => true,
+      profiles: personas,
+      prompts,
+      workspaces,
+      strategies: [react],
+    },
   );
   return { loops, personas, workspaces };
 }
