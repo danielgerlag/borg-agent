@@ -15,7 +15,7 @@ The product is plugins. Borg Agent is an agentic harness microkernel. It's a min
 
 ## Run a harness headless
 
-For a standalone project with the **published 0.1 packages**, copy [starters/headless](starters/headless/) and run `npm ci && npm start`. The workspace example below uses the **development 0.2 API**. See [compatibility and migration](docs/compatibility.md).
+For a standalone project with the **published 0.1 packages**, copy [starters/headless](starters/headless/) and run `npm ci && npm start`. The workspace example below uses the **development 0.2 API**. See [API and release policy](docs/compatibility.md).
 
 This is `examples/headless/src/main.ts`. It defines a four-plugin distribution, boots the kernel in plain Node, sends one command to the hello plugin, and stops. The kernel needs a config store and a secret store to start, so the distribution bundles `borg.config.sqlite` and `borg.secrets.dev` next to `borg.hello` and the `borg.mock-llm` model provider.
 
