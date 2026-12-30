@@ -24,7 +24,7 @@ The following are architectural constraints, not open design questions:
 2. Closing the window hides it. The kernel, loops, graphs, bots, connectors, and schedulers continue. Only explicit Quit stops them.
 3. Borg always has a tray icon with show/hide, pending-interaction state, running counts, and Quit.
 4. The persona plugin supplies persona records to chat, bots, graphs and MCP. Loops consume read-only agent profiles.
-5. The product is plugins. They execute in-process. Bundled and future third-party plugins use the same manifest, SDK, validation, and loader.
+5. Trusted plugins execute in-process by default. Hosts can opt into the isolated tool adapter for untrusted JavaScript. Both modes use the same manifest validation and kernel permission checks.
 6. Graphs are HiveMind-inspired workflows renamed in code and UI. `borg.graphs` owns a custom graph engine and must not depend on LangGraph.
 7. ReAct, CodeAct and contributed strategies share one kernel dispatch path.
 8. The renderer stack is SolidJS, Vite, Tailwind, Kobalte, lucide-solid, CodeMirror, and Cytoscape.
@@ -279,7 +279,7 @@ Activation is transactional:
 8. commit staged registrations only if activation succeeds;
 9. publish the active UI entry to the renderer.
 
-Importing a module can execute JavaScript top-level code, so plugin authoring rules prohibit work outside `activate`. The loader cannot enforce that restriction as a sandbox; import throws are contained as activation failures and the plugin remains trusted installed code.
+Importing a trusted module can execute JavaScript top-level code. The loader contains import failures but cannot enforce the authoring rule against work outside `activate`. The isolated adapter takes guest source as text so that only its trusted proxy runs in the kernel.
 
 The selected bootstrap `configStore` follows a constrained variant because its facade does not exist yet: the loader imports and validates its descriptor, requires configuration that is empty or satisfiable from schema defaults, and activates it with only logger, platform, and scoped data-directory APIs. It may commit only its config/store provider contribution. Once that facade is installed, secret-store and ordinary plugins follow the full sequence above.
 
@@ -299,7 +299,11 @@ Every registration returns a disposable and is also tracked by the plugin scope,
 
 The kernel wraps plugin lifecycle methods, command handlers, event subscribers, contribution callbacks, and tool handlers. Promise rejection becomes a structured error and is logged with plugin/correlation IDs. A failing event subscriber does not fail the emitter.
 
-This is JavaScript error isolation, not a security or native-crash sandbox. Main-side third-party code can import Node APIs and can crash or bypass host wrappers if malicious. V1 therefore treats an installed plugin as trusted local code and clearly displays requested permissions before enablement. Host API permission checks protect well-behaved or buggy plugins; they do not make in-process code untrusted.
+**Trusted mode.** In-process plugins can import Node APIs, bypass host wrappers and crash the application. The permission checks protect against accidental misuse. Use this mode only for code trusted with the host process.
+
+**Isolated mode.** A trusted host can supply [an isolated tool source](../packages/isolated-plugins/README.md) to `createKernel`. The kernel starts it disabled each session, regardless of stored enablement for the same ID. Settings and the host catalog expose requested and granted permissions before enablement. The trusted adapter runs guest source in a QuickJS WebAssembly VM inside a separate child process. Only the adapter can send messages over IPC. It proxies activation-time tool registration and individual JSON tool calls. The kernel checks the actual grant and contribution kind before registration. The host supplies tool contracts and approval policy, and the kernel scans outputs as external content. The guest has no Node APIs, module loader, renderer entry, persistence, secrets, or arbitrary host RPC.
+
+A deadline, cancellation, or process failure rejects pending calls and removes the child's tools. The VM and runner are part of the trusted computing base. They limit guest APIs and resource use but do not provide OS-level isolation if the runtime itself is compromised. The guest may retain or return data from earlier calls during its lifetime. Configure tool inputs and classification policy accordingly.
 
 ## Contribution registry
 

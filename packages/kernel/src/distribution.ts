@@ -10,12 +10,20 @@ export interface DistributionPluginEntry {
   readonly enabled?: boolean;
 }
 
+/** Build metadata only. The icon is relative to the distribution package. */
+export interface DistributionBranding {
+  readonly appName: string;
+  readonly bundleId: string;
+  readonly icon?: string;
+}
+
 export interface DistributionDefinition {
   readonly id: string;
   readonly name: string;
   readonly version: string;
   /** Range checked against KERNEL_API_VERSION. Same syntax as plugin `engines.borg`. */
   readonly kernel: string;
+  readonly branding?: DistributionBranding;
   readonly plugins: readonly (string | DistributionPluginEntry)[];
   readonly defaults?: {
     /** Model preferences ("providerId:modelId") for model requests that name no provider or model. Persona preferences are unaffected. */
@@ -35,6 +43,7 @@ export interface Distribution {
   readonly name: string;
   readonly version: string;
   readonly kernel: string;
+  readonly branding?: DistributionBranding;
   readonly plugins: readonly {
     readonly id: string;
     readonly enabled: boolean;
@@ -84,6 +93,30 @@ function rejectUnknownFields(
       problems.push(`${label} has unknown field ${key}`);
     }
   }
+}
+
+function readBranding(value: unknown, problems: string[]): DistributionBranding | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) {
+    problems.push("branding must be an object");
+    return undefined;
+  }
+  rejectUnknownFields(value, ["appName", "bundleId", "icon"], "branding", problems);
+  const { appName, bundleId, icon } = value;
+  // Packager uses appName as both a positional argument and a directory name.
+  const validName = typeof appName === "string" && appName.trim() !== "" &&
+    !/^[-.]|[\\/:]/.test(appName) && !appName.includes("\0");
+  if (!validName) problems.push("branding.appName must be a non-empty application filename");
+  const validId = typeof bundleId === "string" &&
+    /^[a-zA-Z][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9][a-zA-Z0-9-]*)+$/.test(bundleId);
+  if (!validId) problems.push("branding.bundleId must be a reverse-DNS identifier");
+  const validIcon = icon === undefined || (
+    typeof icon === "string" && icon.trim() !== "" && !icon.includes("\0") &&
+    !/^[\\/]|:/.test(icon) && !icon.split(/[\\/]/).includes("..")
+  );
+  if (!validIcon) problems.push("branding.icon must be a package-relative path");
+  if (!validName || !validId || !validIcon) return undefined;
+  return { appName, bundleId, ...(icon === undefined ? {} : { icon }) };
 }
 
 function readPluginEntry(
@@ -294,7 +327,7 @@ export function readDistribution(
   const start = problems.length;
   rejectUnknownFields(
     definition,
-    ["id", "name", "version", "kernel", "plugins", "defaults", "policy"],
+    ["id", "name", "version", "kernel", "plugins", "defaults", "policy", "branding"],
     "distribution",
     problems,
   );
@@ -318,6 +351,7 @@ export function readDistribution(
   if (!kernelValid) {
     problems.push(`kernel range ${JSON.stringify(kernel)} is invalid`);
   }
+  const branding = readBranding(definition.branding, problems);
   const plugins = readPlugins(definition.plugins, problems);
   const defaults = readDefaults(definition.defaults, problems);
   const policy = readPolicy(definition.policy, problems);
@@ -340,6 +374,7 @@ export function readDistribution(
     name,
     version,
     kernel,
+    ...(branding && { branding }),
     plugins,
     defaults,
     policy,

@@ -17,6 +17,7 @@
     "ui": "/ui"
   },
   "dependencies": {
+    "@borg/model-adapters": "workspace:*",
     "@borg-agent/contracts": "workspace:*",
     "@borg-agent/plugin-sdk": "workspace:*",
     "@borg/ui-kit": "workspace:*",

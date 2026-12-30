@@ -107,6 +107,73 @@ function toolStreamFrames(): string[] {
 }
 
 describe("Anthropic request conversion", () => {
+  it("converts v2 image and file parts and rejects unsupported roles", () => {
+    const image = { type: "image", mediaType: "image/png", data: "aGk=" } as const;
+    const request = {
+      modelId: ANTHROPIC_DEFAULT_MODEL,
+      tools: [],
+      generation: { temperature: 0, maxTokens: 2048 },
+    };
+    expect(buildAnthropicRequest({
+      ...request,
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: "caption" }, image,
+          { type: "file", filename: "a.txt", mediaType: "text/plain", text: "hello" },
+        ],
+      }],
+    }, new WireToolMap())).toMatchObject({
+      temperature: 0, max_tokens: 2048,
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: "caption" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "aGk=" } },
+          { type: "document", title: "a.txt", source: { type: "text", media_type: "text/plain", data: "hello" } },
+        ],
+      }],
+    });
+    expect(() => buildAnthropicRequest({
+      ...request, messages: [{ role: "system", content: [image] }],
+    }, new WireToolMap())).toThrow(/Unsupported model input: image/);
+  });
+
+  it("round-trips signed thinking blocks separately from visible tokens", async () => {
+    const events = [
+      { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "private" } },
+      { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "visible" } },
+      { type: "message_stop" },
+    ];
+    const thinking = { type: "enabled", budget_tokens: 1024 };
+    const provider = new AnthropicProvider({
+      fetchImpl: async (_url, init) => {
+        expect(JSON.parse(String(init?.body)).thinking).toEqual(thinking);
+        return sseResponse(events.map((event) => `data: ${JSON.stringify(event)}`));
+      },
+      getApiKey: async () => "sk-ant-test",
+    });
+    const tokens: string[] = [];
+    const result = await provider.complete({
+      modelId: ANTHROPIC_DEFAULT_MODEL, messages: [{ role: "user", content: "hello" }], tools: [],
+      providerOptions: { "borg.anthropic": { thinking } },
+    }, createProviderDispatchPermit(), new AbortController().signal, (token) => { tokens.push(token); });
+    expect(tokens).toEqual(["visible"]);
+    expect(result.reasoning).toEqual([{ text: "private", signature: "sig" }]);
+    expect(buildAnthropicRequest({
+      modelId: ANTHROPIC_DEFAULT_MODEL, tools: [],
+      messages: [{ role: "assistant", content: result.content ?? "", reasoning: result.reasoning }],
+    }, new WireToolMap())).toMatchObject({
+      messages: [{ role: "assistant", content: [
+        { type: "thinking", thinking: "private", signature: "sig" },
+        { type: "text", text: "visible" },
+      ] }],
+    });
+  });
+
   it("hoists system messages, maps tools, and caches the stable prefix", () => {
     const tools = new WireToolMap();
     const body = buildAnthropicRequest(

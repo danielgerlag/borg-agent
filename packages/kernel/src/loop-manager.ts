@@ -288,11 +288,11 @@ export class LoopManager {
     };
     const now = new Date().toISOString();
     const controller = new AbortController();
-    let run: LoopRun;
+    const runId = randomUUID();
     const onOwnerAbort = (): void => {
-      this.cancel(run.snapshot.id, ownerPluginId);
+      this.cancel(runId, ownerPluginId);
     };
-    run = {
+    const run: LoopRun = {
       controller,
       ownerPluginId,
       toolInvocationAllowed,
@@ -301,7 +301,7 @@ export class LoopManager {
       ownsExecution: input.security.kind === "root",
       pauseRequested: false,
       snapshot: Object.freeze(loopRunSnapshotSchema.parse({
-        id: randomUUID(),
+        id: runId,
         status: "running",
         prompt: input.prompt,
         personaId: input.personaId,
@@ -646,6 +646,7 @@ export class LoopManager {
           messages.push({
             role: "assistant",
             content: completion.content ?? "",
+            reasoning: completion.reasoning,
             toolCalls: completion.toolCalls,
           });
           for (const toolCall of completion.toolCalls) {
@@ -723,7 +724,7 @@ export class LoopManager {
         } else {
           if (typeof decision?.observation !== "string") throw new Error("Invalid loop decision");
           messages.push(
-            { role: "assistant", content: completion.content ?? "" },
+            { role: "assistant", content: completion.content ?? "", reasoning: completion.reasoning },
             { role: "user", content: decision.observation },
           );
         }

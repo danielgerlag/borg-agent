@@ -44,6 +44,9 @@ const baselinePluginIds = [
 describe("desktop distribution", () => {
   it("lists the baseline plugins, all enabled, on this kernel", () => {
     expect(desktopDistribution.id).toBe("borg.desktop");
+    expect(desktopDistribution.branding).toEqual({
+      appName: "Borg", bundleId: "com.danielgerlag.borg",
+    });
     expect(desktopDistribution.name).toBe("Borg Desktop");
     expect(desktopDistribution.version).toBe("0.1.0");
     expect(desktopDistribution.kernel).toBe("^0.2.0");

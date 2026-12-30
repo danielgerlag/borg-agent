@@ -2076,6 +2076,44 @@ describe("oauth host API", () => {
     ]);
   });
 
+  it("never reuses a stored enablement decision for an isolated plugin", async () => {
+    const { manager, config } = await createEnablementManager();
+    await config.update(PLUGIN_ENABLEMENT_NAMESPACE, { "test.echo": true });
+    const source = { ...createSource("test.echo"), isolation: { grantedPermissions: [] } };
+    await manager.activateAll([source]);
+    expect(manager.isActive("test.echo")).toBe(false);
+    await manager.setEnabled("test.echo", true);
+    expect(manager.isActive("test.echo")).toBe(true);
+    await manager.setEnabled("test.echo", false);
+    expect(await config.get(PLUGIN_ENABLEMENT_NAMESPACE)).toEqual({ "test.echo": true });
+    const restart = new PluginManager(new CommandEventBus(), "0.1.0", { config });
+    const changed = {
+      ...source,
+      manifest: { ...(source.manifest as BorgPluginManifest), permissions: ["tools.register"] },
+      isolation: { grantedPermissions: ["tools.register"] },
+    };
+    await restart.activateAll([changed]);
+    expect(restart.listCatalog()[0]).toMatchObject({
+      enabled: false, isolation: { grantedPermissions: ["tools.register"] },
+    });
+  });
+
+  it.each(["configStore", "secretStore"])("rejects isolated %s before loading", async (kind) => {
+    const { manager } = await createEnablementManager();
+    const source = createSource("test.store");
+    const loadMain = vi.fn(source.loadMain);
+    const isolated = {
+      manifest: { ...(source.manifest as BorgPluginManifest), contributes: { kinds: [kind] } },
+      loadMain,
+      isolation: { grantedPermissions: [] },
+    };
+    const activation = kind === "configStore"
+      ? manager.activateConfigStore(isolated)
+      : manager.activate(isolated);
+    await expect(activation).rejects.toThrow(/cannot provide kernel storage/);
+    expect(loadMain).not.toHaveBeenCalled();
+  });
+
   it("uses current defaults for new plugins and keeps explicit choices across restarts", async () => {
     const { config } = await createEnablementManager(["test.old"]);
     const sources = [createSource("test.old"), createSource("test.new")];

@@ -1,4 +1,5 @@
-import { definePlugin, z } from "@borg-agent/plugin-sdk";
+import { textContent } from "@borg/model-adapters";
+import { definePlugin, UnsupportedModelInputError, z } from "@borg-agent/plugin-sdk";
 import {
   mockPromptMatchesFixture,
   mockTranscriptFixtures,
@@ -74,9 +75,19 @@ export default definePlugin({
       },
       async complete(request, permit, signal, onToken) {
         signal.throwIfAborted();
-        const last = request.messages.at(-1);
+        if (request.generation && Object.keys(request.generation).length) {
+          throw new UnsupportedModelInputError("generation");
+        }
+        if (Object.keys(request.providerOptions?.["borg.mock-llm"] ?? {}).length) {
+          throw new UnsupportedModelInputError("providerOptions");
+        }
+        const messages = request.messages.map((message) => {
+          if (message.reasoning?.length) throw new UnsupportedModelInputError("reasoning");
+          return { ...message, content: textContent(message) };
+        });
+        const last = messages.at(-1);
         const userPrompt =
-          [...request.messages]
+          messages.slice()
             .reverse()
             .find(({ role }) => role === "user")?.content ?? "";
         const fixture = mockTranscriptFixtures.find(({ prompt }) =>

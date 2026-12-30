@@ -1,10 +1,8 @@
 import { z } from "@borg-agent/plugin-sdk";
+import { azureAuthModeSchema } from "./contract";
+export type { AzureAuthMode } from "./contract";
 
 export const AZURE_DEFAULT_API_VERSION = "2024-10-21";
-
-export const azureAuthModeSchema = z.enum(["api-key", "azure-default"]);
-
-export type AzureAuthMode = z.infer<typeof azureAuthModeSchema>;
 
 export const azureConfigSchema = z
   .object({

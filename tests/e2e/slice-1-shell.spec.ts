@@ -1,3 +1,4 @@
+import { desktopApp, electronPath } from "./desktop";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -5,18 +6,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { completeSetup } from "./setup";
 
-const projectRoot = path.resolve(__dirname, "../..");
-const desktopApp = path.join(projectRoot, "apps/desktop");
-const electronPath = require(
-  require.resolve("electron", { paths: [desktopApp] }),
-) as string;
-
 let application: ElectronApplication;
 let page: Page;
 let profileDirectory: string;
 let launchEnvironment: Record<string, string>;
 
-function waitForExit(child: ChildProcess, timeoutMs = 8_000): Promise<number | null> {
+// requestQuit allows five seconds for kernel cleanup. Leave a separate window
+// for Chromium's helpers and delivery of the process exit on busy macOS runners.
+const quitTimeoutMs = 5_000 + 10_000;
+
+function waitForExit(child: ChildProcess, timeoutMs = quitTimeoutMs): Promise<number | null> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       child.kill();
@@ -228,7 +227,7 @@ test("shows the existing window when a second instance is launched", async () =>
       stdio: "ignore",
     },
   );
-  await expect(waitForExit(secondInstance)).resolves.toBe(0);
+  await expect(waitForExit(secondInstance, 8_000)).resolves.toBe(0);
   await expect
     .poll(() =>
       application.evaluate(() => {
@@ -353,9 +352,12 @@ test("opens a recovery shell when durable config cannot start", async () => {
 });
 
 test("explicit quit terminates the tray-resident kernel", async () => {
-  const exit = waitForExit(application.process());
-  await application.evaluate(({ app }) => app.quit());
-  await expect(exit).resolves.toBe(0);
+  await expect(page.getByTestId("setup-welcome")).toBeVisible();
+  const [code] = await Promise.all([
+    waitForExit(application.process()),
+    application.evaluate(({ app }) => app.quit()),
+  ]);
+  expect(code).toBe(0);
 });
 
 test("renders workspace, settings, and wizard extension points", async () => {

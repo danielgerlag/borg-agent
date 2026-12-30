@@ -23,6 +23,29 @@ function createOneShotDispatchPermit(events: string[]): ProviderDispatchPermit {
 }
 
 describe("mock-llm MCP fixture gating", () => {
+  it("joins text parts and rejects images before the dispatch permit is consumed", async () => {
+    const providers: LlmProviderContribution[] = [];
+    mockLlm.activate({
+      models: {
+        registerProvider(registered: LlmProviderContribution) {
+          providers.push(registered);
+          return { dispose: () => undefined };
+        },
+      },
+    } as never);
+    const provider = providers[0]!;
+    const request = { modelId: "mock:scripted", tools: [] };
+    const events: string[] = [];
+    const signal = new AbortController().signal;
+    await expect(provider.complete({
+      ...request, messages: [{ role: "user", content: [{ type: "image", mediaType: "image/png", data: "aGk=" }] }],
+    }, createOneShotDispatchPermit(events), signal)).rejects.toThrow(/Unsupported model input: image/);
+    expect(events).toEqual([]);
+    await expect(provider.complete({
+      ...request, messages: [{ role: "user", content: [{ type: "text", text: "hel" }, { type: "text", text: "lo" }] }],
+    }, createOneShotDispatchPermit(events), signal)).resolves.toMatchObject({ content: "Mock reply: hello" });
+  });
+
   it("matches graph assist User request lines without stealing scenario:graph", () => {
     expect(
       mockPromptMatchesFixture("scenario:graph", "scenario:graph"),

@@ -45,6 +45,10 @@ declare global {
     readonly enabled: boolean;
     readonly locked: boolean;
     readonly lockReason?: string;
+    readonly isolation?: {
+      readonly declaredPermissions: readonly string[];
+      readonly grantedPermissions: readonly string[];
+    };
   }
 
   interface RendererNotification {

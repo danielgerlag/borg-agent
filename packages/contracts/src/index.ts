@@ -462,14 +462,66 @@ export const modelToolCallSchema = z
 
 export type ModelToolCall = z.infer<typeof modelToolCallSchema>;
 
+/** v2 adds content parts and generation controls. Unversioned text requests remain valid. */
+export const MODEL_CONTRACT_VERSION = 2 as const;
+
+// Inline data only. No adapter may fetch an arbitrary URL or read a local path.
+export const modelContentPartSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string() }).strict(),
+  z.object({
+    type: z.literal("image"),
+    mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+    data: z.string().min(1).max(8_388_608).base64(),
+  }).strict(),
+  z.object({
+    type: z.literal("file"),
+    filename: z.string().min(1).max(255),
+    mediaType: z.literal("text/plain"),
+    text: z.string().max(1_048_576),
+  }).strict(),
+]).readonly();
+
+export type ModelContentPart = z.infer<typeof modelContentPartSchema>;
+
+export const modelReasoningBlockSchema = z.object({
+  text: z.string(),
+  signature: z.string().min(1).optional(),
+}).strict().readonly();
+
+export type ModelReasoningBlock = z.infer<typeof modelReasoningBlockSchema>;
+
+const modelReasoning = z.array(modelReasoningBlockSchema).min(1).readonly().optional();
+
+export const modelGenerationSettingsSchema = z.object({
+  temperature: z.number().min(0).max(2).optional(),
+  topP: z.number().min(0).max(1).optional(),
+  maxTokens: z.number().int().positive().optional(),
+}).strict().readonly();
+
+export type ModelGenerationSettings = z.infer<typeof modelGenerationSettingsSchema>;
+
+const modelRequestOptions = {
+  version: z.literal(MODEL_CONTRACT_VERSION).optional(),
+  generation: modelGenerationSettingsSchema.optional(),
+  providerOptions: z.record(
+    z.string().regex(/^[a-z0-9]+(?:[.-][a-z0-9-]+)+$/),
+    z.record(z.string(), contractJsonValueSchema).readonly(),
+  ).readonly().optional(),
+};
+
 export const modelMessageSchema = z
   .object({
     role: z.enum(["system", "user", "assistant", "tool"]),
-    content: z.string(),
+    content: z.union([z.string(), z.array(modelContentPartSchema).min(1).readonly()]),
+    reasoning: modelReasoning,
     toolCallId: z.string().min(1).optional(),
     toolCalls: z.array(modelToolCallSchema).readonly().optional(),
   })
   .strict()
+  .refine((message) => !message.reasoning || message.role === "assistant", {
+    message: "Only assistant messages may contain reasoning",
+    path: ["reasoning"],
+  })
   .readonly();
 
 export type ModelMessage = z.infer<typeof modelMessageSchema>;
@@ -525,6 +577,7 @@ export type ModelUsage = z.infer<typeof modelUsageSchema>;
 export const modelCompletionResultSchema = z
   .object({
     content: z.string().optional(),
+    reasoning: modelReasoning,
     toolCalls: z.array(modelToolCallSchema).readonly().optional(),
     usage: modelUsageSchema,
   })
@@ -546,6 +599,7 @@ export type ModelCompletionResult = z.infer<
 export const modelCompletionRequestSchema = z
   .object({
     modelId: z.string().min(1),
+    ...modelRequestOptions,
     messages: z.array(modelMessageSchema).min(1).readonly(),
     tools: z.array(modelToolDefinitionSchema).readonly(),
   })
@@ -563,6 +617,7 @@ export const modelGatewayRequestSchema = z
     personaId: z.string().min(1).optional(),
     providerId: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
+    ...modelRequestOptions,
     messages: z.array(modelMessageSchema).min(1).readonly(),
     tools: z.array(modelToolDefinitionSchema).readonly().default([]),
   })
@@ -578,6 +633,7 @@ export const releasedModelCompletionSchema = z
     providerId: z.string().min(1),
     modelId: z.string().min(1),
     content: z.string().optional(),
+    reasoning: modelReasoning,
     toolCalls: z.array(modelToolCallSchema).readonly().optional(),
     usage: modelUsageSchema,
     replayed: z.boolean(),
@@ -1020,6 +1076,7 @@ export const mcpServerIdSchema = z
   .refine(
     (value) =>
       value.trim() === value &&
+      // eslint-disable-next-line no-control-regex -- MCP identifiers exclude C0 and DEL.
       !/[\u0000-\u001f\u007f]/.test(value),
     "MCP server ID contains invalid characters",
   );

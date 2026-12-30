@@ -192,6 +192,102 @@ importers:
         specifier: ^2.11.14
         version: 2.11.14(solid-js@1.9.15)(supports-color@7.2.0)(vite@8.2.2(@types/node@26.3.0)(jiti@2.7.0))
 
+  distributions/borg-code:
+    dependencies:
+      '@borg-agent/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../../packages/host-services
+      '@borg/plugin-config-sqlite':
+        specifier: workspace:*
+        version: link:../../plugins/config-sqlite
+      '@borg/plugin-context-map':
+        specifier: workspace:*
+        version: link:../../plugins/context-map
+      '@borg/plugin-mcp':
+        specifier: workspace:*
+        version: link:../../plugins/mcp
+      '@borg/plugin-memory-knowledge':
+        specifier: workspace:*
+        version: link:../../plugins/memory-knowledge
+      '@borg/plugin-mock-llm':
+        specifier: workspace:*
+        version: link:../../plugins/mock-llm
+      '@borg/plugin-ollama':
+        specifier: workspace:*
+        version: link:../../plugins/ollama
+      '@borg/plugin-secrets-dev':
+        specifier: workspace:*
+        version: link:../../plugins/secrets-dev
+      '@borg/plugin-security-prompt-injection':
+        specifier: workspace:*
+        version: link:../../plugins/security-prompt-injection
+      '@borg/plugin-tools-core':
+        specifier: workspace:*
+        version: link:../../plugins/tools-core
+      '@borg/plugin-usage':
+        specifier: workspace:*
+        version: link:../../plugins/usage
+
+  distributions/borg-inbox:
+    dependencies:
+      '@borg-agent/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../../packages/host-services
+      '@borg/plugin-bots':
+        specifier: workspace:*
+        version: link:../../plugins/bots
+      '@borg/plugin-channel-google':
+        specifier: workspace:*
+        version: link:../../plugins/channel-google
+      '@borg/plugin-channel-m365':
+        specifier: workspace:*
+        version: link:../../plugins/channel-m365
+      '@borg/plugin-channel-mock':
+        specifier: workspace:*
+        version: link:../../plugins/channel-mock
+      '@borg/plugin-channel-slack':
+        specifier: workspace:*
+        version: link:../../plugins/channel-slack
+      '@borg/plugin-config-sqlite':
+        specifier: workspace:*
+        version: link:../../plugins/config-sqlite
+      '@borg/plugin-feedback':
+        specifier: workspace:*
+        version: link:../../plugins/feedback
+      '@borg/plugin-memory-knowledge':
+        specifier: workspace:*
+        version: link:../../plugins/memory-knowledge
+      '@borg/plugin-mock-llm':
+        specifier: workspace:*
+        version: link:../../plugins/mock-llm
+      '@borg/plugin-ollama':
+        specifier: workspace:*
+        version: link:../../plugins/ollama
+      '@borg/plugin-search-tavily':
+        specifier: workspace:*
+        version: link:../../plugins/search-tavily
+      '@borg/plugin-security-prompt-injection':
+        specifier: workspace:*
+        version: link:../../plugins/security-prompt-injection
+
   distributions/desktop:
     dependencies:
       '@borg-agent/kernel':
@@ -499,11 +595,32 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/usage
 
+  packages/isolated-plugins:
+    dependencies:
+      '@borg-agent/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@jitl/quickjs-wasmfile-release-sync':
+        specifier: 0.32.0
+        version: 0.32.0
+      quickjs-emscripten-core:
+        specifier: 0.32.0
+        version: 0.32.0
+
   packages/kernel:
     dependencies:
       '@borg-agent/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+
+  packages/model-adapters:
+    dependencies:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
@@ -528,6 +645,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../model-adapters
       '@borg/plugin-loop-strategies':
         specifier: workspace:*
         version: link:../../plugins/loop-strategies
@@ -585,6 +705,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -606,6 +729,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -837,6 +963,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -984,6 +1113,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -1002,6 +1134,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -1023,6 +1158,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -1044,6 +1182,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@borg/model-adapters':
+        specifier: workspace:*
+        version: link:../../packages/model-adapters
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -1521,6 +1662,12 @@ packages:
 
   '@internationalized/number@3.6.7':
     resolution: {integrity: sha512-3ji1fcrT+FPAK86UqEhB/psHixYo6niWPJtt7+qRaYFynt/BaJG8GhAPimtWUpEiVSTq8ZM8L5psMxGquiB/Vg==}
+
+  '@jitl/quickjs-ffi-types@0.32.0':
+    resolution: {integrity: sha512-v9T+GQpmk43VDJ7d72sf0Nexhk+ArvtUihW27dy7lqAl0zBObFKtSBBIm5RBjwIhE8VwsPPm9PNuvPvNqLWUEg==}
+
+  '@jitl/quickjs-wasmfile-release-sync@0.32.0':
+    resolution: {integrity: sha512-BKNDI/TPBfGlLNGYpLrhcDGXmIk4xHm4MRAisOBnOzpXVn9HZWsfmMAc9WMBrAHjvvds6HOikKeaOBKdPdpVrg==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2956,6 +3103,9 @@ packages:
   queue-microtask@1.2.3:
     resolution: {integrity: sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A==}
 
+  quickjs-emscripten-core@0.32.0:
+    resolution: {integrity: sha512-QFnPfjFey8EqknSrSxe1hZrf1/8z7/6s1QzGOmKo6++02r7QRRX7ZoyNaZh7JuVjWsVW87KnQrbZqnHkOAzUyg==}
+
   read-yaml-file@1.1.0:
     resolution: {integrity: sha512-VIMnQi/Z4HT2Fxuwg5KrY174U1VdUIASQVWXXyqtNRtxSr9IYkn1rsI6Tb6HsrHCmB7gVpNwX6JxPTHcH6IoTA==}
     engines: {node: '>=6'}
@@ -3722,6 +3872,12 @@ snapshots:
   '@internationalized/number@3.6.7':
     dependencies:
       '@swc/helpers': 0.5.23
+
+  '@jitl/quickjs-ffi-types@0.32.0': {}
+
+  '@jitl/quickjs-wasmfile-release-sync@0.32.0':
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.32.0
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -4980,6 +5136,10 @@ snapshots:
   quansync@0.2.11: {}
 
   queue-microtask@1.2.3: {}
+
+  quickjs-emscripten-core@0.32.0:
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.32.0
 
   read-yaml-file@1.1.0:
     dependencies:

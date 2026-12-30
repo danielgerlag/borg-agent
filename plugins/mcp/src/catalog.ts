@@ -353,20 +353,20 @@ class McpPreparedCatalog {
       if (tool.sideEffect) {
         throw safeError;
       }
-      connection = await this.#ensure(config, signal);
-      const refreshed = this.#tools.get(tool.id);
-      if (!refreshed || refreshed.serverId !== config.id) {
-        throw new Error(`MCP tool ${tool.id} is unavailable after reconnect`);
-      }
-      try {
-        return await connection.client.callTool(
-          refreshed.mcpName,
-          input,
-          signal,
-        );
-      } catch (retryError) {
-        throw sanitizeConnectionError(retryError, connection.secrets);
-      }
+    }
+    connection = await this.#ensure(config, signal);
+    const refreshed = this.#tools.get(tool.id);
+    if (!refreshed || refreshed.serverId !== config.id) {
+      throw new Error(`MCP tool ${tool.id} is unavailable after reconnect`);
+    }
+    try {
+      return await connection.client.callTool(
+        refreshed.mcpName,
+        input,
+        signal,
+      );
+    } catch (retryError) {
+      throw sanitizeConnectionError(retryError, connection.secrets);
     }
   }
 

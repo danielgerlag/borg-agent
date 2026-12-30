@@ -82,7 +82,9 @@ const capabilityPermissions: Record<keyof PluginCapabilities, readonly string[]>
 
 export interface PluginSource {
   readonly manifest: unknown;
-  loadMain(): Promise<PluginDefinition | { readonly default: PluginDefinition }>;
+  /** Set by a trusted process adapter, never read from the plugin manifest. */
+  readonly isolation?: { readonly grantedPermissions: readonly string[] };
+  loadMain(onFailure?: (error: Error) => void): Promise<PluginDefinition | { readonly default: PluginDefinition }>;
 }
 
 export interface PluginRecord {
@@ -99,6 +101,10 @@ export interface PluginCatalogEntry {
   readonly enabled: boolean;
   readonly locked: boolean;
   readonly lockReason?: string;
+  readonly isolation?: {
+    readonly declaredPermissions: readonly string[];
+    readonly grantedPermissions: readonly string[];
+  };
 }
 
 export interface ActivePluginMetadata {
@@ -260,6 +266,7 @@ export class PluginManager {
   #overrides: Record<string, boolean> = {};
   readonly #active = new Map<string, ActivePlugin>();
   readonly #activationOrder: string[] = [];
+  readonly #stopping = new Map<string, Promise<void>>();
   readonly #subscribers = new Map<symbol, () => void | Promise<void>>();
   readonly #shutdownTimeoutMs: number;
   readonly #options: PluginManagerOptions;
@@ -320,7 +327,11 @@ export class PluginManager {
     }
 
     const manifest: BorgPluginManifest = parsedManifest.data;
-    this.#sources.set(manifest.id, source);
+    if (source.isolation && manifest.contributes.kinds?.some(
+      (kind) => kind === "configStore" || kind === "secretStore",
+    )) {
+      throw new PluginLoadError(manifest.id, "Isolated plugins cannot provide kernel storage");
+    }
     const reservedEvent = manifest.contributes.events?.find((eventId) =>
       isKernelOnlyEvent(eventId),
     );
@@ -331,12 +342,14 @@ export class PluginManager {
       );
     }
     const existingRecord = this.#records.get(manifest.id);
-    if (existingRecord?.status === "disabled") {
+    if (existingRecord?.status === "disabled" ||
+        (source.isolation && existingRecord?.status === "failed")) {
       this.#records.delete(manifest.id);
     } else if (existingRecord) {
       throw new PluginLoadError(manifest.id, `Plugin ${manifest.id} was discovered twice`);
     }
 
+    this.#sources.set(manifest.id, source);
     if (!satisfiesBorgEngine(manifest.engines.borg, this.hostVersion)) {
       const record: PluginRecord = {
         id: manifest.id,
@@ -364,7 +377,23 @@ export class PluginManager {
     let context: PluginContext | undefined;
 
     try {
-      definition = asDefinition(await source.loadMain());
+      const grants = source.isolation?.grantedPermissions ?? manifest.permissions;
+      if (grants.some((permission) => !manifest.permissions.includes(permission))) {
+        throw new PluginLoadError(manifest.id, "Cannot grant undeclared permissions");
+      }
+      // Only the trusted adapter receives this lifecycle callback. A stale exit
+      // notification must never revoke a different instance of the same plugin.
+      const onFailure = (error: Error) => {
+        if (controller.signal.aborted) return;
+        if (this.#active.get(manifest.id)?.controller === controller) {
+          void this.#stop(manifest.id, error).catch((failure: unknown) =>
+            console.error(`[kernel] failed to stop ${manifest.id}`, failure),
+          );
+        } else {
+          controller.abort(error);
+        }
+      };
+      definition = asDefinition(await (source.isolation ? source.loadMain(onFailure) : source.loadMain()));
       if (!definitionsAgree(manifest, definition)) {
         throw new PluginLoadError(
           manifest.id,
@@ -375,7 +404,7 @@ export class PluginManager {
       const commandIds = new Set(manifest.contributes.commands ?? []);
       const eventIds = new Set(manifest.contributes.events ?? []);
       const contributionKinds = new Set(manifest.contributes.kinds ?? []);
-      const permissions = new Set(manifest.permissions);
+      const permissions = new Set(grants);
       const track = <TDisposable extends Disposable>(disposable: TDisposable): TDisposable => {
         disposables.push(disposable);
         return disposable;
@@ -426,7 +455,8 @@ export class PluginManager {
       };
       const assertPermission = (permission: string): void => {
         if (!permissions.has(permission)) {
-          throw new Error(`Plugin ${manifest.id} did not declare permission ${permission}`);
+          const reason = source.isolation ? "was not granted" : "did not declare";
+          throw new Error(`Plugin ${manifest.id} ${reason} permission ${permission}`);
         }
       };
       const assertContribution = (kind: string): void => {
@@ -1257,13 +1287,14 @@ export class PluginManager {
         track(activationDisposable);
       }
 
+      controller.signal.throwIfAborted();
       for (const registration of stagedRegistrations) {
         registration.commit();
       }
       activationCommitted = true;
 
       this.#active.set(manifest.id, {
-        manifest,
+        manifest: { ...manifest, permissions: [...permissions] },
         definition,
         controller,
         context,
@@ -1377,8 +1408,10 @@ export class PluginManager {
       throw new Error(`Plugin ${pluginId} is locked: ${lockReason}`);
     }
 
-    await this.#options.config?.update(PLUGIN_ENABLEMENT_NAMESPACE, { [pluginId]: enabled });
-    this.#overrides[pluginId] = enabled;
+    if (!source?.isolation) {
+      await this.#options.config?.update(PLUGIN_ENABLEMENT_NAMESPACE, { [pluginId]: enabled });
+      this.#overrides[pluginId] = enabled;
+    }
 
     if (enabled) {
       if (!this.#active.has(pluginId)) {
@@ -1402,6 +1435,20 @@ export class PluginManager {
   }
 
   async deactivate(pluginId: string): Promise<void> {
+    return this.#stop(pluginId);
+  }
+
+  #stop(pluginId: string, failure?: Error): Promise<void> {
+    const existing = this.#stopping.get(pluginId);
+    if (existing) return existing;
+    const stopping = this.#deactivate(pluginId, failure).finally(() => {
+      this.#stopping.delete(pluginId);
+    });
+    this.#stopping.set(pluginId, stopping);
+    return stopping;
+  }
+
+  async #deactivate(pluginId: string, failure?: Error): Promise<void> {
     const active = this.#active.get(pluginId);
     if (!active) {
       return;
@@ -1477,7 +1524,9 @@ export class PluginManager {
       this.#records.set(pluginId, {
         id: pluginId,
         version: active.manifest.version,
-        status: "disabled",
+        ...(failure
+          ? { status: "failed" as const, error: failure.message }
+          : { status: "disabled" as const }),
       });
       this.#publishLifecycle();
     }
@@ -1561,6 +1610,9 @@ export class PluginManager {
   }
 
   #enabled(id: string): boolean {
+    // Consent is scoped to this running instance. Never inherit a stored
+    // override for the same id, which may belong to different code or grants.
+    if (this.#sources.get(id)?.isolation) return this.isActive(id);
     return this.#locks.has(id) ||
       (this.#overrides[id] ?? !this.#options.defaultDisabled?.includes(id));
   }
@@ -1597,7 +1649,14 @@ export class PluginManager {
   #toCatalogEntry(pluginId: string): PluginCatalogEntry {
     const record = this.#records.get(pluginId);
     const lockReason = this.#locks.get(pluginId);
+    const source = this.#sources.get(pluginId);
     const entry = {
+      ...(source?.isolation && {
+        isolation: {
+          declaredPermissions: pluginManifestSchema.parse(source.manifest).permissions,
+          grantedPermissions: [...source.isolation.grantedPermissions],
+        },
+      }),
       id: pluginId,
       version: record?.version ?? this.#sourceVersion(pluginId),
       status: record?.status ?? "discovered",

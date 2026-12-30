@@ -46,6 +46,9 @@ export type {
   ModelCompletionResult,
   ModelGatewayRequest,
   ModelMessage,
+  ModelContentPart,
+  ModelGenerationSettings,
+  ModelReasoningBlock,
   ModelOperationKey,
   ModelToolCall,
   ModelUsage,
@@ -226,6 +229,14 @@ export interface PluginTools {
 
 export interface ProviderDispatchPermit {
   commit(): Promise<void>;
+}
+
+/** A pre-dispatch rejection with a fixed, non-sensitive reason. */
+export class UnsupportedModelInputError extends Error {
+  constructor(readonly feature: "image" | "file" | "reasoning" | "generation" | "providerOptions") {
+    super(`Unsupported model input: ${feature}`);
+    this.name = "UnsupportedModelInputError";
+  }
 }
 
 export class IndeterminateModelCallError extends Error {

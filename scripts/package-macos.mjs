@@ -1,3 +1,4 @@
+import { desktopBranding } from "./desktop-branding.mjs";
 import { deployDesktop } from "./deploy-desktop.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
@@ -16,15 +17,6 @@ const packageRoot = path.join(projectRoot, ".package");
 const stageDirectory = path.join(packageRoot, "stage");
 const outputDirectory = path.join(packageRoot, "output");
 const architecture = process.arch;
-const appDirectory = path.join(
-  outputDirectory,
-  `Borg-darwin-${architecture}`,
-);
-const appPath = path.join(appDirectory, "Borg.app");
-const archivePath = path.join(
-  packageRoot,
-  `Borg-darwin-${architecture}.zip`,
-);
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const packager = path.join(
   projectRoot,
@@ -40,12 +32,15 @@ execFileSync(pnpm, ["build"], {
   cwd: projectRoot,
   stdio: "inherit",
 });
+const { appName, bundleId, icon, outputName } = desktopBranding();
+const appPath = path.join(outputDirectory, outputName, `${appName}.app`);
+const archivePath = path.join(packageRoot, `${outputName}.zip`);
 deployDesktop(stageDirectory);
 execFileSync(
   packager,
   [
     stageDirectory,
-    "Borg",
+    appName,
     "--platform=darwin",
     `--arch=${architecture}`,
     "--electron-version=44.0.0",
@@ -53,7 +48,8 @@ execFileSync(
     "--overwrite",
     "--asar",
     "--prune=false",
-    "--app-bundle-id=com.danielgerlag.borg",
+    `--app-bundle-id=${bundleId}`,
+    ...(icon ? [`--icon=${icon}`] : []),
     "--ignore=^/test($|/)",
     "--ignore=^/src($|/)",
     "--ignore=^/tsconfig\\.",

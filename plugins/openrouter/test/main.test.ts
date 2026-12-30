@@ -1,3 +1,4 @@
+import { checkChatContract } from "../../../packages/model-adapters/test/chat-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderDispatchPermit } from "@borg-agent/plugin-sdk";
 import {
@@ -124,6 +125,12 @@ function toolStreamFrames(): string[] {
     "data: [DONE]",
   ];
 }
+
+checkChatContract(
+  "borg.openrouter",
+  (request) => buildOpenRouterRequest(request, new OpenRouterToolMap()),
+  "max_tokens",
+);
 
 describe("OpenRouter request conversion", () => {
   it("keeps Chat Completions roles and omits token caps", () => {

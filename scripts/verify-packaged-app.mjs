@@ -1,3 +1,4 @@
+import { desktopBranding } from "./desktop-branding.mjs";
 import { deployDesktop } from "./deploy-desktop.mjs";
 import { createRequire } from "node:module";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -15,16 +16,13 @@ const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-const executablePath = deploy ? createRequire(import.meta.url)("electron") : path.join(
-  projectRoot,
-  ".package",
-  "output",
-  `Borg-darwin-${process.arch}`,
-  "Borg.app",
-  "Contents",
-  "MacOS",
-  "Borg",
-);
+function packagedExecutable() {
+  const { appName, outputName } = desktopBranding();
+  return path.join(
+    projectRoot, ".package", "output", outputName, `${appName}.app`, "Contents", "MacOS", appName,
+  );
+}
+const executablePath = deploy ? createRequire(import.meta.url)("electron") : packagedExecutable();
 const profileDirectory = mkdtempSync(
   path.join(tmpdir(), "borg-packaged-smoke-"),
 );

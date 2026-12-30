@@ -351,7 +351,7 @@ export function createSkillRegistry(options: {
         signal,
       );
     } catch (error) {
-      throw new Error(describeError(error));
+      throw new Error(describeError(error), { cause: error });
     }
     if (isRateLimited(response.status)) {
       throw new Error(RATE_LIMIT_WARNING);

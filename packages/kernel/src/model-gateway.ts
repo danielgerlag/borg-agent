@@ -13,9 +13,9 @@ import {
   type ExecutionObservationInput,
   type ExecutionSecuritySummary,
   type ModelCompletionResult,
+  type ModelCompletionRequest,
   type ModelMessage,
   type ModelOperationKey,
-  type ModelToolDefinition,
   type ModelUsage,
   type UsageRecord,
   type ProviderEgress,
@@ -23,6 +23,7 @@ import {
 } from "@borg-agent/contracts";
 import {
   IndeterminateModelCallError,
+  UnsupportedModelInputError,
   z,
   type AgentProfile,
   type Disposable,
@@ -608,7 +609,7 @@ export class ModelGateway {
       ),
     );
     ensureExecutionOpen(initialSecurity);
-    let existing = await this.dependencies.journal.load(
+    const existing = await this.dependencies.journal.load(
       request.executionId,
       request.operationKey,
     );
@@ -630,16 +631,17 @@ export class ModelGateway {
           modelId: existing.modelId,
         }
       : this.#resolveTarget(request.providerId, request.modelId);
-    const canonicalInput = stableJson({
-      messages: request.messages,
-      modelId: target.modelId,
-      tools: request.tools,
-    });
-    const inputScanText = modelInputScanText({
+    const options = request.providerOptions?.[target.providerId];
+    const providerRequest: ModelCompletionRequest = {
       modelId: target.modelId,
       messages: request.messages,
       tools: request.tools,
-    });
+      ...(request.version !== undefined && { version: request.version }),
+      ...(request.generation && { generation: request.generation }),
+      ...(options && { providerOptions: { [target.providerId]: options } }),
+    };
+    const canonicalInput = stableJson(providerRequest);
+    const inputScanText = modelInputScanText(providerRequest);
     const requestDigest = hashText(
       stableJson({
         input: canonicalInput,
@@ -892,17 +894,12 @@ export class ModelGateway {
     const heldTokens: string[] = [];
     let heldBytes = 0;
     let latestPartialUsage: ModelUsage | undefined;
-    let resultCandidate: ModelCompletionResult;
     const providerSignal = registration.ownerSignal
       ? AbortSignal.any([signal, registration.ownerSignal])
       : signal;
     const providerOperation = Promise.resolve().then(() =>
       registration.provider.complete(
-        {
-          modelId: target.modelId,
-          messages: request.messages,
-          tools: request.tools,
-        },
+        providerRequest,
         permit,
         providerSignal,
         async (token) => {
@@ -933,7 +930,7 @@ export class ModelGateway {
     const trackedProviderOperation = registration.trackOperation
       ? registration.trackOperation(providerOperation)
       : providerOperation;
-    resultCandidate = await trackedProviderOperation.then(
+    const resultCandidate = await trackedProviderOperation.then(
       (result) => result,
       async (error: unknown) => {
         if (permitState.value === "dispatched") {
@@ -964,6 +961,12 @@ export class ModelGateway {
         if (error instanceof ModelInputDeniedError) {
           throw error;
         }
+        if (permitState.value === "ready" && error instanceof UnsupportedModelInputError) {
+          // Never expose provider error objects or arbitrary provider diagnostics.
+          const feature = z.enum(["image", "file", "reasoning", "generation", "providerOptions"])
+            .safeParse(error.feature);
+          if (feature.success) throw new UnsupportedModelInputError(feature.data);
+        }
         throw new ModelProviderFailedError(
           registration.provider.id,
           signal.aborted
@@ -982,12 +985,12 @@ export class ModelGateway {
     }
     const committedDispatch = dispatched;
     const result = modelCompletionResultSchema.parse(resultCandidate);
-    const resultBytes = Buffer.byteLength(
-      stableJson({
-        content: result.content,
-        toolCalls: result.toolCalls,
-      }),
-    );
+    const canonicalOutput = stableJson({
+      content: result.content,
+      reasoning: result.reasoning,
+      toolCalls: result.toolCalls,
+    });
+    const resultBytes = Buffer.byteLength(canonicalOutput);
     if (resultBytes > this.#maxHeldOutputBytes) {
       await this.dependencies.journal.save({
         ...call,
@@ -1064,10 +1067,6 @@ export class ModelGateway {
         `Provider ${registration.provider.id} streamed content that did not match its final result`,
       );
     }
-    const canonicalOutput = stableJson({
-      content: result.content,
-      toolCalls: result.toolCalls,
-    });
     const outputScanText = modelOutputScanText(result);
     const outputPending: OutputPendingModelCall =
       outputPendingModelCallSchema.parse({
@@ -1238,9 +1237,7 @@ export class ModelGateway {
     return releasedModelCompletionSchema.parse({
       providerId: target.providerId,
       modelId: target.modelId,
-      content: result.content,
-      toolCalls: result.toolCalls,
-      usage: result.usage,
+      ...result,
       replayed: false,
     });
   }
@@ -1418,16 +1415,37 @@ function stableJson(value: unknown): string {
   return JSON.stringify(stableJsonValue(value));
 }
 
-function modelInputScanText(input: {
-  readonly modelId: string;
-  readonly messages: readonly ModelMessage[];
-  readonly tools: readonly ModelToolDefinition[];
-}): string {
+function scanReasoning(fields: string[], prefix: string, reasoning: ModelMessage["reasoning"]) {
+  reasoning?.forEach((block, index) => {
+    fields.push(scanField(`${prefix}.reasoning.${index}.text`, block.text));
+    if (block.signature) fields.push(scanField(`${prefix}.reasoning.${index}.signature`, block.signature));
+  });
+}
+
+function modelInputScanText(input: ModelCompletionRequest): string {
   const fields = [scanField("model.id", input.modelId)];
   input.messages.forEach((message, messageIndex) => {
     const prefix = `message.${messageIndex}`;
     fields.push(scanField(`${prefix}.role`, message.role));
-    fields.push(scanField(`${prefix}.content`, message.content));
+    if (typeof message.content === "string") {
+      fields.push(scanField(`${prefix}.content`, message.content));
+    } else {
+      // Match adapters that flatten adjacent text parts. A split word should
+      // still be visible to the prompt scanner.
+      const text = message.content.map((part) => part.type === "text" ? part.text : "\n").join("");
+      fields.push(scanField(`${prefix}.content`, text));
+      message.content.forEach((part, index) => {
+        const key = `${prefix}.content.${index}`;
+        // Binary payloads inherit execution classification and are bound by the
+        // digest. Keep base64 out of the bounded text scanner's input.
+        if (part.type !== "text") fields.push(scanField(`${key}.mediaType`, part.mediaType));
+        if (part.type === "file") {
+          fields.push(scanField(`${key}.filename`, part.filename));
+          fields.push(scanField(`${key}.text`, part.text));
+        }
+      });
+    }
+    scanReasoning(fields, prefix, message.reasoning);
     if (message.toolCallId) {
       fields.push(
         scanField(`${prefix}.toolCallId`, message.toolCallId),
@@ -1445,6 +1463,7 @@ function modelInputScanText(input: {
       );
     });
   });
+  if (input.providerOptions) fields.push(scanField("providerOptions", stableJson(input.providerOptions)));
   input.tools.forEach((tool, toolIndex) => {
     const prefix = `tool.${toolIndex}`;
     fields.push(scanField(`${prefix}.id`, tool.id));
@@ -1461,6 +1480,7 @@ function modelOutputScanText(result: ModelCompletionResult): string {
   if (result.content !== undefined) {
     fields.push(scanField("output.content", result.content));
   }
+  scanReasoning(fields, "output", result.reasoning);
   result.toolCalls?.forEach((toolCall, toolCallIndex) => {
     const prefix = `output.toolCall.${toolCallIndex}`;
     fields.push(scanField(`${prefix}.id`, toolCall.id));

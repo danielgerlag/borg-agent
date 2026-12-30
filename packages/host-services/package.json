@@ -23,5 +23,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
-  "private": true
+  "private": true,
+  "exports": {
+    ".": "./dist/index.js",
+    "./headless": "./dist/headless.js"
+  }
 }

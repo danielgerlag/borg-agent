@@ -63,6 +63,7 @@ export interface DistributionDefinition {
   readonly name: string;          // non-empty display name
   readonly version: string;       // semver
   readonly kernel: string;        // range checked against KERNEL_API_VERSION, same syntax as plugin engines.borg
+  readonly branding?: { readonly appName: string; readonly bundleId: string; readonly icon?: string };
   readonly plugins: readonly (string | DistributionPluginEntry)[];
   readonly defaults?: {
     /** Model preferences ("providerId:modelId") for model requests that name no provider or model. Persona preferences are unaffected. */
@@ -79,6 +80,7 @@ export interface Distribution {  // normalized, deeply frozen
   readonly name: string;
   readonly version: string;
   readonly kernel: string;
+  readonly branding?: { readonly appName: string; readonly bundleId: string; readonly icon?: string };
   readonly plugins: readonly { readonly id: string; readonly enabled: boolean }[];
   readonly defaults: { readonly models?: readonly string[] };
   readonly policy: {
@@ -90,6 +92,8 @@ export function defineDistribution(definition: DistributionDefinition): Distribu
 ```
 
 `defineDistribution` returns a deeply frozen `Distribution`. A string in `plugins` becomes `{ id, enabled: true }`. An invalid definition throws one `Error`. The message starts with `Invalid distribution <id>:` and lists every problem. The checks cover id syntax (the same rule as plugin ids), a non-empty name, a semver `version`, a `kernel` range in the same syntax as `engines.borg`, at least one plugin, unique plugin ids, `defaults.models` entries shaped as `provider:model`, and `policy.detachedResults` entries with plugin ids and non-empty subject kinds.
+
+The optional `branding` field supplies a filename-safe app name, reverse-DNS bundle ID and optional package-relative icon path for packaging. The kernel validates these fields and leaves their use to build tools.
 
 Plugins are named by manifest id, for example `borg.chat`. The kernel uses that id for activation, locks, the `system.plugins` enablement document, and `engines.borg` checks. The npm package that supplies an id is chosen at build time. `scripts/generate-bundled-plugins.mjs` reads every `@borg/distribution-*` dependency of the desktop app and emits the union of those packages.
 

@@ -1,3 +1,4 @@
+import { desktopApp, electronPath } from "./desktop";
 import {
   createServer,
   type IncomingMessage,
@@ -15,12 +16,6 @@ import {
 } from "@playwright/test";
 import type { ChildProcess } from "node:child_process";
 import { completeSetup } from "./setup";
-
-const projectRoot = path.resolve(__dirname, "../..");
-const desktopApp = path.join(projectRoot, "apps/desktop");
-const electronPath = require(
-  require.resolve("electron", { paths: [desktopApp] }),
-) as string;
 
 let application: ElectronApplication | undefined;
 let page: Page;

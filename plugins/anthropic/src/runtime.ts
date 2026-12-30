@@ -1,5 +1,7 @@
+import { textContent } from "@borg/model-adapters";
 import {
   z,
+  UnsupportedModelInputError,
   type JsonValue,
   type LlmProviderContribution,
   type ModelCompletionRequest,
@@ -208,6 +210,13 @@ export class WireToolMap {
   }
 }
 
+const anthropicOptions = z.object({
+  thinking: z.object({
+    type: z.literal("enabled"),
+    budget_tokens: z.number().int().min(1024),
+  }).strict().optional(),
+}).strict();
+
 export function buildAnthropicRequest(
   request: ModelCompletionRequest,
   tools: WireToolMap,
@@ -229,16 +238,15 @@ export function buildAnthropicRequest(
   for (const message of request.messages) {
     if (message.role === "system") {
       flushToolResults();
-      if (message.content.trim().length > 0) {
-        systemBlocks.push({ type: "text", text: message.content });
-      }
+      const text = textContent(message);
+      if (text.trim().length > 0) systemBlocks.push({ type: "text", text });
       continue;
     }
     if (message.role === "tool") {
       pendingToolResults.push({
         type: "tool_result",
         tool_use_id: message.toolCallId ?? "",
-        content: message.content,
+        content: textContent(message),
       });
       continue;
     }
@@ -247,9 +255,20 @@ export function buildAnthropicRequest(
   }
   flushToolResults();
 
+  const options = anthropicOptions.safeParse(request.providerOptions?.[ANTHROPIC_PROVIDER_ID] ?? {});
+  const { temperature, topP, maxTokens = ANTHROPIC_MAX_TOKENS } = request.generation ?? {};
+  if (!options.success || (options.data.thinking && options.data.thinking.budget_tokens >= maxTokens)) {
+    throw new UnsupportedModelInputError("providerOptions");
+  }
+  if (temperature !== undefined && (temperature > 1 || topP !== undefined)) {
+    throw new UnsupportedModelInputError("generation");
+  }
   const body: Record<string, unknown> = {
     model: request.modelId,
-    max_tokens: ANTHROPIC_MAX_TOKENS,
+    max_tokens: maxTokens,
+    ...(temperature !== undefined && { temperature }),
+    ...(topP !== undefined && { top_p: topP }),
+    ...options.data,
     stream: true,
     messages,
   };
@@ -286,9 +305,12 @@ function convertMessage(
 ): Record<string, unknown> {
   if (message.role === "assistant") {
     const content: Record<string, unknown>[] = [];
-    if (message.content.trim().length > 0) {
-      content.push({ type: "text", text: message.content });
+    for (const block of message.reasoning ?? []) {
+      if (!block.signature) throw new UnsupportedModelInputError("reasoning");
+      content.push({ type: "thinking", thinking: block.text, signature: block.signature });
     }
+    const text = textContent(message);
+    if (text.trim().length > 0) content.push({ type: "text", text });
     for (const toolCall of message.toolCalls ?? []) {
       content.push({
         type: "tool_use",
@@ -302,7 +324,20 @@ function convertMessage(
 
   return {
     role: "user",
-    content: message.content,
+    content: typeof message.content === "string" ? message.content : message.content.map((part) => {
+      if (part.type === "text") return part;
+      if (part.type === "image") {
+        return {
+          type: "image",
+          source: { type: "base64", media_type: part.mediaType, data: part.data },
+        };
+      }
+      return {
+        type: "document",
+        title: part.filename,
+        source: { type: "text", media_type: part.mediaType, data: part.text },
+      };
+    }),
   };
 }
 
@@ -322,7 +357,9 @@ export function classifyAnthropicStatus(status: number): string {
   return SAFE_ANTHROPIC_ERRORS.rejected;
 }
 
-export function anthropicErrorFromUnknown(error: unknown): Error {
+export function anthropicErrorFromUnknown(error: unknown, timedOut = false): Error {
+  // Provider errors may contain credentials. Never retain the raw transport error.
+  if (timedOut) return new Error(SAFE_ANTHROPIC_ERRORS.timeout);
   if (isAbortError(error)) {
     return new Error(SAFE_ANTHROPIC_ERRORS.cancelled);
   }
@@ -429,10 +466,7 @@ export class AnthropicProvider implements LlmProviderContribution {
         onUsage,
       );
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_ANTHROPIC_ERRORS.timeout);
-      }
-      throw anthropicErrorFromUnknown(error);
+      throw anthropicErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 
@@ -476,10 +510,7 @@ export class AnthropicProvider implements LlmProviderContribution {
       });
       return { response, timeout, combined };
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_ANTHROPIC_ERRORS.timeout);
-      }
-      throw anthropicErrorFromUnknown(error);
+      throw anthropicErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 
@@ -505,6 +536,8 @@ export class AnthropicProvider implements LlmProviderContribution {
     };
     const toolBlocks = new Map<number, ToolBlockState>();
     const finishedTools: ModelToolCall[] = [];
+    const thinking = new Map<number, { text: string; signature: string }>();
+    const reasoning: { text: string; signature: string }[] = [];
     let completed = false;
 
     const publishUsage = async (): Promise<void> => {
@@ -550,6 +583,7 @@ export class AnthropicProvider implements LlmProviderContribution {
     return {
       ...(text.length > 0 ? { content: text } : {}),
       ...(finishedTools.length > 0 ? { toolCalls: finishedTools } : {}),
+      ...(reasoning.length > 0 && { reasoning }),
       usage: {
         inputTokens: usageParts.inputTokens,
         outputTokens: usageParts.outputTokens,
@@ -595,6 +629,12 @@ export class AnthropicProvider implements LlmProviderContribution {
           payload.content_block && typeof payload.content_block === "object"
             ? (payload.content_block as Record<string, unknown>)
             : {};
+        if (block.type === "thinking") {
+          thinking.set(index, {
+            text: typeof block.thinking === "string" ? block.thinking : "",
+            signature: typeof block.signature === "string" ? block.signature : "",
+          });
+        }
         if (block.type === "tool_use") {
           if (typeof block.id !== "string" || typeof block.name !== "string") {
             throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
@@ -613,6 +653,14 @@ export class AnthropicProvider implements LlmProviderContribution {
           payload.delta && typeof payload.delta === "object"
             ? (payload.delta as Record<string, unknown>)
             : {};
+        if (delta.type === "thinking_delta" || delta.type === "signature_delta") {
+          const block = thinking.get(index);
+          const chunk = delta.type === "thinking_delta" ? delta.thinking : delta.signature;
+          if (!block || typeof chunk !== "string") throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+          if (delta.type === "thinking_delta") block.text += chunk;
+          else block.signature += chunk;
+          return;
+        }
         if (delta.type === "text_delta" && typeof delta.text === "string") {
           if (delta.text.length > 0) {
             text += delta.text;
@@ -634,6 +682,12 @@ export class AnthropicProvider implements LlmProviderContribution {
       }
       if (type === "content_block_stop") {
         const index = asIndex(payload.index);
+        const thought = thinking.get(index);
+        if (thought) {
+          if (!thought.signature) throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
+          reasoning.push(thought);
+          thinking.delete(index);
+        }
         const block = toolBlocks.get(index);
         if (block) {
           finishedTools.push({
@@ -651,7 +705,7 @@ export class AnthropicProvider implements LlmProviderContribution {
         return;
       }
       if (type === "message_stop") {
-        if (toolBlocks.size > 0) {
+        if (toolBlocks.size > 0 || thinking.size > 0) {
           throw new Error(SAFE_ANTHROPIC_ERRORS.protocol);
         }
         completed = true;

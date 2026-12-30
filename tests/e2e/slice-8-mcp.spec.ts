@@ -1,3 +1,4 @@
+import { desktopApp, electronPath, projectRoot } from "./desktop";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -12,15 +13,10 @@ import {
 } from "@playwright/test";
 import { completeSetup } from "./setup";
 
-const projectRoot = path.resolve(__dirname, "../..");
-const desktopApp = path.join(projectRoot, "apps/desktop");
 const fixtureServer = path.join(
   projectRoot,
   "tests/fixtures/mock-mcp-server.mjs",
 );
-const electronPath = require(
-  require.resolve("electron", { paths: [desktopApp] }),
-) as string;
 
 let application: ElectronApplication | undefined;
 let page: Page;

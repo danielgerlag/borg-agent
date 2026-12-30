@@ -11,6 +11,7 @@ export type {
 export { defineDistribution } from "./distribution";
 export type {
   Distribution,
+  DistributionBranding,
   DistributionDefinition,
   DistributionPluginEntry,
 } from "./distribution";

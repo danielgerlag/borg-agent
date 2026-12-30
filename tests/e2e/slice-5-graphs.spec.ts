@@ -1,3 +1,4 @@
+import { desktopApp, electronPath } from "./desktop";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,11 +12,6 @@ import {
 } from "@playwright/test";
 import { completeSetup, expectTypingKeepsFocus } from "./setup";
 
-const projectRoot = path.resolve(__dirname, "../..");
-const desktopApp = path.join(projectRoot, "apps/desktop");
-const electronPath = require(
-  require.resolve("electron", { paths: [desktopApp] }),
-) as string;
 const graphEngineId = "borg.graphs.v1";
 
 let application: ElectronApplication | undefined;
