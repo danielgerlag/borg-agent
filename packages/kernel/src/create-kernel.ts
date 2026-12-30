@@ -28,7 +28,6 @@ import {
 import {
   PLUGIN_ENABLEMENT_NAMESPACE,
   pluginEnablementSchema,
-  pluginEnablementSchemaFor,
 } from "./plugin-enablement";
 import { PluginManager, type PluginSource } from "./plugin-manager";
 import { PromptAssembler } from "./prompt-assembler";
@@ -142,16 +141,20 @@ function distributionRunProblems(
     );
   }
 
-  const declared = new Set(distribution.plugins.map((plugin) => plugin.id));
+  const declared = new Map(distribution.plugins.map(({ id, enabled }) => [id, enabled]));
   const counts = new Map<string, number>();
   for (const source of sources) {
     const id = sourceManifestId(source);
     if (id === undefined || !declared.has(id)) {
       continue;
     }
+    if (!declared.get(id) &&
+        pluginManifestSchema.safeParse(source.manifest).data?.contributes.kinds?.includes("configStore")) {
+      problems.push(`configStore plugin ${id} cannot declare enabled: false`);
+    }
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
-  for (const id of declared) {
+  for (const id of declared.keys()) {
     const count = counts.get(id) ?? 0;
     if (count === 0) {
       problems.push(`missing plugin source ${id}`);
@@ -286,6 +289,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
   );
   modules?.connect?.(loops, models);
   const plugins = new PluginManager(bus, KERNEL_API_VERSION, {
+    defaultDisabled,
     config,
     store,
     secrets,
@@ -378,9 +382,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
 
     pluginEnablementRegistration = config.registerSchema(
       PLUGIN_ENABLEMENT_NAMESPACE,
-      defaultDisabled.length === 0
-        ? pluginEnablementSchema
-        : pluginEnablementSchemaFor(defaultDisabled),
+      pluginEnablementSchema,
     );
     const secretStoreId = await options.resolveSecretStore(config);
     assertStarting();

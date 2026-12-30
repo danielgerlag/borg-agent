@@ -344,6 +344,24 @@ describe("createKernel distribution", () => {
     );
   });
 
+  it("rejects disabled config stores but locks a selected secret store on", async () => {
+    const plugins = [configSource(), secretSource()];
+    const distribution = (enabled: boolean) => defineDistribution({
+      id: "example.lock", name: "Lock", version: "0.1.0", kernel: "^0.2.0",
+      plugins: [{ id: "example.config", enabled }, { id: "example.secrets", enabled: false }],
+    });
+    expect(rejectionKernel(distribution(false), plugins)).toThrow(/configStore plugin example.config.*enabled: false/);
+    dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-lock-"));
+    kernel = createKernel({
+      distribution: distribution(true), plugins, host: { dataDirectory },
+      resolveSecretStore: async () => "example.secrets",
+    });
+    await kernel.start();
+    expect(kernel.plugins.listCatalog()).toContainEqual(
+      expect.objectContaining({ id: "example.secrets", enabled: true, locked: true }),
+    );
+  });
+
   it("activates only declared plugins, honors enabled: false, and resolves unqualified completions from distribution model defaults", async () => {
     dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-distribution-"));
     let decoyContext: PluginContext | undefined;

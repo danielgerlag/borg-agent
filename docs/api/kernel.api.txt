@@ -885,16 +885,8 @@ import { z } from "@borg-agent/plugin-sdk";
 export declare const PLUGIN_ENABLEMENT_NAMESPACE = "system.plugins";
 /** Manifest ids. Shared with distribution validation. */
 export declare const pluginIdPattern: RegExp;
-/**
- * `disabled` defaults to `defaultDisabled` only when the stored document is missing.
- * A stored document replaces the default, including a stored empty list.
- */
-export declare function pluginEnablementSchemaFor(defaultDisabled: readonly string[]): z.ZodObject<{
-    disabled: z.ZodDefault<z.ZodArray<z.ZodString>>;
-}, z.core.$strict>;
-export declare const pluginEnablementSchema: z.ZodObject<{
-    disabled: z.ZodDefault<z.ZodArray<z.ZodString>>;
-}, z.core.$strict>;
+/** Only explicit choices are stored. Absent ids follow the current distribution. */
+export declare const pluginEnablementSchema: z.ZodRecord<z.ZodString, z.ZodBoolean>;
 
 // dist/plugin-manager.d.ts
 import type { AgentProfiles, CapabilityProvider } from "./host-services";
@@ -942,6 +934,7 @@ export interface ActivePluginMetadata {
     readonly contributes: PluginContributionDeclaration;
 }
 export interface PluginManagerOptions {
+    readonly defaultDisabled?: readonly string[];
     readonly capabilities?: CapabilityProvider | undefined;
     readonly profiles?: AgentProfiles | undefined;
     readonly shutdownTimeoutMs?: number;

@@ -205,9 +205,7 @@ async function createEnablementManager(disabled: readonly string[] = []) {
   const config = new ConfigFacade(persistence);
   config.registerSchema(PLUGIN_ENABLEMENT_NAMESPACE, pluginEnablementSchema);
   if (disabled.length > 0) {
-    await config.update(PLUGIN_ENABLEMENT_NAMESPACE, {
-      disabled: [...disabled],
-    });
+    await config.update(PLUGIN_ENABLEMENT_NAMESPACE, Object.fromEntries(disabled.map((id) => [id, false])));
   }
   const bus = new CommandEventBus();
   return {
@@ -2031,14 +2029,14 @@ describe("oauth host API", () => {
     });
     expect(manager.isActive("test.echo")).toBe(false);
     await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({
-      disabled: ["test.echo"],
+      "test.echo": false,
     });
     await expect(bus.invoke(ping, { value: "after" })).rejects.toMatchObject({
       code: "unavailable",
     });
   });
 
-  it("setEnabled(true) activates the stored source and clears disabled", async () => {
+  it("setEnabled(true) activates the stored source and stores an explicit choice", async () => {
     const { manager, config, bus } = await createEnablementManager();
     const source = createSource("test.echo");
     await manager.activate(source);
@@ -2051,9 +2049,7 @@ describe("oauth host API", () => {
       locked: false,
     });
     expect(manager.isActive("test.echo")).toBe(true);
-    await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({
-      disabled: [],
-    });
+    await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({ "test.echo": true });
     await expect(bus.invoke(ping, { value: "again" })).resolves.toEqual({
       echoed: "again",
     });
@@ -2068,9 +2064,7 @@ describe("oauth host API", () => {
       /locked/,
     );
     expect(manager.isActive("test.echo")).toBe(true);
-    await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({
-      disabled: [],
-    });
+    await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({});
     expect(manager.listCatalog()).toEqual([
       expect.objectContaining({
         id: "test.echo",
@@ -2082,13 +2076,27 @@ describe("oauth host API", () => {
     ]);
   });
 
+  it("uses current defaults for new plugins and keeps explicit choices across restarts", async () => {
+    const { config } = await createEnablementManager(["test.old"]);
+    const sources = [createSource("test.old"), createSource("test.new")];
+    const restart = () => new PluginManager(new CommandEventBus(), "0.1.0", {
+      config, defaultDisabled: ["test.new"],
+    });
+    const first = restart();
+    await first.activateAll(sources);
+    expect(first.getActivePluginIds()).toEqual([]);
+    await first.setEnabled("test.new", true);
+    await first.deactivate("test.new");
+    const second = restart();
+    await second.activateAll(sources);
+    expect(second.getActivePluginIds()).toEqual(["test.new"]);
+  });
+
   it("activateAll with no stored enablement document keeps plugins on", async () => {
     const { manager, config } = await createEnablementManager();
     await manager.activateAll([createSource("test.echo")]);
     expect(manager.isActive("test.echo")).toBe(true);
-    await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({
-      disabled: [],
-    });
+    await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({});
     expect(manager.listCatalog()).toEqual([
       expect.objectContaining({
         id: "test.echo",
@@ -2108,7 +2116,7 @@ describe("oauth host API", () => {
       expect.objectContaining({
         id: "test.echo",
         status: "active",
-        enabled: false,
+        enabled: true,
         locked: true,
         lockReason: "Required for Borg to start",
       }),
@@ -2129,9 +2137,7 @@ describe("oauth host API", () => {
       locked: false,
     });
     expect(manager.isActive("test.echo")).toBe(true);
-    await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({
-      disabled: [],
-    });
+    await expect(config.get(PLUGIN_ENABLEMENT_NAMESPACE)).resolves.toEqual({ "test.echo": true });
     await expect(bus.invoke(ping, { value: "after-skip" })).resolves.toEqual({
       echoed: "after-skip",
     });
