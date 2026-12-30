@@ -5,6 +5,7 @@ import {
   type BorgPluginManifest,
   type JsonValue,
   type StoreEntry,
+  type StorePage,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 
@@ -30,9 +31,13 @@ class MemoryConfigStore implements ConfigStoreProvider {
   async listStore(
     namespace: string,
     prefix: string,
+    page?: StorePage,
   ): Promise<readonly StoreEntry[]> {
     return [...(this.values.get(namespace) ?? new Map()).entries()]
-      .filter(([key]) => key.startsWith(prefix))
+      .filter(([key]) => key.startsWith(prefix) &&
+        (page?.after === undefined || Buffer.compare(Buffer.from(key), Buffer.from(page.after)) > 0))
+      .sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+      .slice(0, page?.limit)
       .map(([key, value]) => ({ key, value }));
   }
 
