@@ -7,13 +7,8 @@ import {
   type Skill,
   type SkillSource,
 } from "@borg-agent/contracts";
-import {
-  z,
-  type JsonValue,
-  type PluginHttp,
-  type PluginSkills,
-  type PluginStore,
-} from "@borg-agent/plugin-sdk";
+import { z, type JsonValue, type PluginStore } from "@borg-agent/plugin-sdk";
+import type { PluginHttp, PluginSkills } from "@borg-agent/plugin-sdk/capabilities";
 import {
   githubSourceId,
   isBlockedSkillPath,

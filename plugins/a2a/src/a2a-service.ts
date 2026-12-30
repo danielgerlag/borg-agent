@@ -9,7 +9,7 @@ import {
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { LoopManager } from "@borg-agent/kernel";
-import type { PluginPersonas as PersonaService } from "@borg-agent/plugin-sdk";
+import type { PluginPersonas as PersonaService } from "@borg-agent/plugin-sdk/capabilities";
 import type { SkillService } from "@borg-agent/kernel";
 import type { WorkspaceService } from "@borg-agent/kernel";
 

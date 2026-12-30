@@ -1,11 +1,11 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   tavilyConnect,
   tavilyDisconnect,
   tavilyGetStatus,
 } from "../src/contract";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import {
-  createTestHarness,
   type Disposable,
   type PluginBus,
   type PluginContext,

@@ -1,6 +1,5 @@
-import type {
-  LoopCallWrapper, LoopStrategyContribution, LoopTurn, ModelMessage,
-} from "@borg-agent/plugin-sdk";
+import type { LoopCallWrapper, LoopStrategyContribution, LoopTurn } from "@borg-agent/plugin-sdk/capabilities";
+import type { ModelMessage } from "@borg-agent/plugin-sdk";
 
 /** A hook may observe, delay or reject a call. It cannot substitute a result or dispatch twice. */
 export async function wrapCall<T>(

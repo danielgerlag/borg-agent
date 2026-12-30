@@ -1,14 +1,9 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { type CommandDefinition } from "@borg-agent/contracts";
 import { mockChannelInject, mockChannelSend } from "../src/contract";
-import type {
-  ChannelAdapter,
-  ChannelInboundDraft,
-  ChannelSendRequest,
-  PluginBus,
-  PluginContext,
-} from "@borg-agent/plugin-sdk";
-import { createTestHarness } from "@borg-agent/plugin-sdk";
+import type { ChannelAdapter, ChannelInboundDraft, ChannelSendRequest } from "@borg-agent/plugin-sdk/capabilities";
+import type { PluginBus, PluginContext } from "@borg-agent/plugin-sdk";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import { describe, expect, it } from "vitest";
 import plugin, {
   MOCK_CHANNEL_ADAPTER_ID,

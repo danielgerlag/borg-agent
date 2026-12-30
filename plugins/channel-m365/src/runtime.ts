@@ -4,15 +4,8 @@ import {
   connectorStoreKey,
 } from "@borg-agent/contracts";
 import type { M365ChannelStatus } from "./contract";
-import type {
-  ChannelAdapterReceipt,
-  ChannelInboundDraft,
-  ChannelSendRequest,
-  DataClassification,
-  Disposable,
-  JsonValue,
-  PluginContext,
-} from "@borg-agent/plugin-sdk";
+import type { ChannelAdapterReceipt, ChannelInboundDraft, ChannelSendRequest } from "@borg-agent/plugin-sdk/capabilities";
+import type { DataClassification, Disposable, JsonValue, PluginContext } from "@borg-agent/plugin-sdk";
 import {
   buildDestinations,
   defaultM365ChannelConfig,

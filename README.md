@@ -119,7 +119,7 @@ corepack pnpm test:e2e
 
 **Kernel** (`packages/kernel`, `@borg-agent/kernel`). Agent loops, tool dispatch, the model gateway, the command and event bus, plugin lifecycle, and the classification, scanning, and approval services. `createKernel()` builds a kernel inside any Node process. The package does not import Electron. Depth on the services and the locked design decisions is in [docs/architecture.md](docs/architecture.md).
 
-**Plugin SDK** (`packages/plugin-sdk`, `@borg-agent/plugin-sdk`). What plugin code imports: `definePlugin`, `defineTool`, `defineUiPlugin`, the `PluginContext` type, the manifest schema, and `createTestHarness`.
+**Plugin SDK** (`packages/plugin-sdk`, `@borg-agent/plugin-sdk`). What plugin code imports: `definePlugin`, `defineTool`, the `PluginContext` type and the manifest schema. Import optional service types from `/capabilities`, UI helpers from `/desktop` and test helpers from `/testing`.
 
 **Contracts** (`packages/contracts`, `@borg-agent/contracts`). The root export holds `defineCommand`, `defineEvent`, and the schemas the kernel uses, including the MCP server config that personas embed. It defines no plugin commands, and its only event is the kernel-guarded `borg.channel.inboundMessage`. Five subpaths hold schemas that several plugins share: `@borg-agent/contracts/calendar`, `/connector-accounts`, `/contacts`, `/drive`, and `/web-search`. Commands, events, and schemas that belong to one plugin ship from that plugin's `@borg/plugin-<name>/contract` export.
 

@@ -1,5 +1,6 @@
 import type { ModelGateway } from "./model-gateway";
-import type { LoopStrategyContribution, PluginCapabilities, AgentProfile, Disposable } from "@borg-agent/plugin-sdk";
+import type { LoopStrategyContribution, PluginCapabilities } from "@borg-agent/plugin-sdk/capabilities";
+import type { AgentProfile, Disposable } from "@borg-agent/plugin-sdk";
 import type { ClassificationService } from "./classification-service";
 import type { CommandEventBus } from "./command-event-bus";
 import type { LoopManager } from "./loop-manager";

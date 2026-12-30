@@ -1,8 +1,5 @@
-import type {
-  Disposable,
-  GraphStepContribution,
-  GraphTriggerContribution,
-} from "@borg-agent/plugin-sdk";
+import type { Disposable } from "@borg-agent/plugin-sdk";
+import type { GraphStepContribution, GraphTriggerContribution } from "@borg-agent/plugin-sdk/capabilities";
 
 interface OwnedContribution<T> {
   readonly ownerPluginId: string;

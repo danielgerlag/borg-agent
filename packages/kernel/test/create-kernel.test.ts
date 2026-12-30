@@ -5,13 +5,12 @@ import {
   definePlugin,
   defineTool,
   type BorgPluginManifest,
-  type ConfigStoreProvider,
   type JsonValue,
-  type SecretStoreProvider,
   type StoreEntry,
   type StoreTransactionOperation,
   z,
 } from "@borg-agent/plugin-sdk";
+import type { ConfigStoreProvider, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   A2AService,

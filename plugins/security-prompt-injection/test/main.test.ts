@@ -1,12 +1,8 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { describe, expect, it } from "vitest";
-import type {
-  PluginContext,
-  PromptScanContext,
-  PromptScannerContribution,
-  PromptScanStage,
-} from "@borg-agent/plugin-sdk";
-import { createTestHarness } from "@borg-agent/plugin-sdk";
+import type { PluginContext, PromptScanStage } from "@borg-agent/plugin-sdk";
+import type { PromptScanContext, PromptScannerContribution } from "@borg-agent/plugin-sdk/capabilities";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import plugin, {
   PROMPT_INJECTION_FINDING_CODES,
   PROMPT_INJECTION_SCANNER_ID,

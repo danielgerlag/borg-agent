@@ -1,9 +1,5 @@
-import {
-  type ConfigStoreProvider,
-  type JsonValue,
-  type StoreEntry,
-  type StoreTransactionOperation,
-} from "@borg-agent/plugin-sdk";
+import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
+import { type JsonValue, type StoreEntry, type StoreTransactionOperation } from "@borg-agent/plugin-sdk";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PERSONA_ID, PersonaService } from "../../../plugins/personas/src/persona-service";
 import { PersistenceRegistry, PromptAssembler, SkillService, StoreFacade } from "../src";

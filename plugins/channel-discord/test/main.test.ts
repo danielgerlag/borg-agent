@@ -4,7 +4,7 @@ import {
   discordChannelVerify,
   type DiscordChannelStatus,
 } from "../src/contract";
-import { createTestHarness } from "@borg-agent/plugin-sdk";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import discordPlugin from "../src/main";

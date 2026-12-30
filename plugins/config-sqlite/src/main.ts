@@ -1,10 +1,10 @@
 import {
   definePlugin,
-  type ConfigStoreProvider,
   type JsonValue,
   type StoreEntry,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
+import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";

@@ -3,12 +3,10 @@ import type {
   ChannelAdapterReceipt,
   ChannelInboundDraft,
   ChannelSendRequest,
-  DataClassification,
-  Disposable,
-  PluginLogger,
   PluginRuntime,
   PluginTls,
-} from "@borg-agent/plugin-sdk";
+} from "@borg-agent/plugin-sdk/capabilities";
+import type { DataClassification, Disposable, PluginLogger } from "@borg-agent/plugin-sdk";
 import { ImapSession } from "./imap-session";
 
 export const IMAP_CHANNEL_ADAPTER_ID = "borg.channel.imap";

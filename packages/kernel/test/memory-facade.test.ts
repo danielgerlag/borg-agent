@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type {
-  MemoryProviderContribution,
-  MemoryRecord,
-} from "@borg-agent/plugin-sdk";
+import type { MemoryProviderContribution, MemoryRecord } from "@borg-agent/plugin-sdk/capabilities";
 import { MemoryFacade } from "../src";
 
 function createProvider(): MemoryProviderContribution & {

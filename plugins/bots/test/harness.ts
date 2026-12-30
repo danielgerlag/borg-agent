@@ -1,4 +1,4 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   personaSchema,
   type BusEnvelope,
@@ -18,13 +18,12 @@ import {
   PersistenceRegistry,
   StoreFacade,
 } from "../../../packages/kernel/src";
+import type { ConfigStoreProvider, PluginExecutions } from "@borg-agent/plugin-sdk/capabilities";
 import type {
-  ConfigStoreProvider,
   Disposable,
   JsonValue,
   PluginBus,
   PluginContext,
-  PluginExecutions,
   PluginStore,
   StoreEntry,
   StoreTransactionOperation,

@@ -1,4 +1,5 @@
-import type { Disposable, NotificationRequest } from "@borg-agent/plugin-sdk";
+import type { Disposable } from "@borg-agent/plugin-sdk";
+import type { NotificationRequest } from "@borg-agent/plugin-sdk/capabilities";
 import { randomUUID } from "node:crypto";
 
 export interface KernelNotification {

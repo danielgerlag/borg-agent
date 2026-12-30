@@ -1,10 +1,7 @@
 import type { AgentProfiles } from "./host-services";
 import type { WorkspaceFile, WorkspacePreview } from "@borg-agent/contracts";
-import type {
-  Disposable,
-  MemoryRecord,
-  PromptSlotContribution,
-} from "@borg-agent/plugin-sdk";
+import type { Disposable, PromptSlotContribution } from "@borg-agent/plugin-sdk";
+import type { MemoryRecord } from "@borg-agent/plugin-sdk/capabilities";
 import type { MemoryFacade } from "./memory-facade";
 import type { SkillService } from "./skill-service";
 

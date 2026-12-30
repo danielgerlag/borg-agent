@@ -2,7 +2,7 @@
 
 The product is plugins. This file is the catalog of host APIs a plugin may call through `@borg-agent/plugin-sdk`.
 
-Types live in `packages/plugin-sdk/src/index.ts`. Main permission and kind checks live in `packages/kernel/src/plugin-manager.ts`. Renderer checks live in `apps/desktop/src/renderer/plugin-ui-manager.ts`. Command and event payloads live in `packages/contracts`.
+The root SDK exports the main context and core types. Import optional service interfaces from `@borg-agent/plugin-sdk/capabilities`. The kernel checks capability lookup in `packages/kernel/src/plugin-manager.ts` and host adapters enforce method permissions in `packages/host-services/src/capabilities.ts`. Renderer checks live in `apps/desktop/src/renderer/plugin-ui-manager.ts`. Command and event payloads live in `packages/contracts`.
 
 This document describes the host as implemented. It is not a tutorial. It is not the place to put chat, graphs, or OpenAI logic. Those are plugins.
 
@@ -449,10 +449,10 @@ Appears in some manifests and in architecture examples, not as the check on `ctx
 | --- | --- |
 | `z` | Zod, re-exported |
 | `definePlugin` | Main descriptor |
-| `defineUiPlugin` | UI descriptor |
+| `defineUiPlugin` from `@borg-agent/plugin-sdk/desktop` | UI descriptor |
 | `defineTool` | Tool contribution |
 | `defineToolProvider` | Dynamic tool catalog |
-| `createTestHarness` | Activate against a fake `PluginContext` |
+| `createTestHarness` and `createFakePluginContext` from `@borg-agent/plugin-sdk/testing` | Activate against a fake `PluginContext` |
 
 Shared UI widgets are `@borg/ui-kit`, not the plugin SDK.
 

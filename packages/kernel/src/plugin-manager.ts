@@ -9,7 +9,6 @@ import {
 import {
   CapabilityError,
   checkCapabilityVersion,
-  type PluginCapabilities,
   pluginManifestSchema,
   type BorgPluginManifest,
   type Disposable,
@@ -18,6 +17,7 @@ import {
   type PluginDefinition,
   type PluginLogger,
 } from "@borg-agent/plugin-sdk";
+import type { PluginCapabilities } from "@borg-agent/plugin-sdk/capabilities";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { CommandEventBus } from "./command-event-bus";
@@ -110,6 +110,7 @@ export interface ActivePluginMetadata {
 }
 
 export interface PluginManagerOptions {
+  readonly defaultDisabled?: readonly string[];
   readonly capabilities?: CapabilityProvider | undefined;
   readonly profiles?: AgentProfiles | undefined;
   readonly shutdownTimeoutMs?: number;
@@ -256,7 +257,7 @@ export class PluginManager {
   readonly #records = new Map<string, PluginRecord>();
   readonly #sources = new Map<string, PluginSource>();
   readonly #locks = new Map<string, string>();
-  #disabled = new Set<string>();
+  #overrides: Record<string, boolean> = {};
   readonly #active = new Map<string, ActivePlugin>();
   readonly #activationOrder: string[] = [];
   readonly #subscribers = new Map<symbol, () => void | Promise<void>>();
@@ -1313,16 +1314,13 @@ export class PluginManager {
   }
 
   async activateAll(sources: readonly PluginSource[]): Promise<readonly PluginRecord[]> {
-    this.#disabled = new Set(await this.#readDisabledIds());
+    this.#overrides = await this.#readOverrides();
     const records: PluginRecord[] = [];
     for (const source of sources) {
       const parsed = pluginManifestSchema.safeParse(source.manifest);
       if (parsed.success) {
         this.#sources.set(parsed.data.id, source);
-        if (
-          this.#disabled.has(parsed.data.id) &&
-          !this.#locks.has(parsed.data.id)
-        ) {
+        if (!this.#enabled(parsed.data.id)) {
           const record: PluginRecord = {
             id: parsed.data.id,
             version: parsed.data.version,
@@ -1379,14 +1377,8 @@ export class PluginManager {
       throw new Error(`Plugin ${pluginId} is locked: ${lockReason}`);
     }
 
-    const nextDisabled = new Set(this.#disabled);
-    if (enabled) {
-      nextDisabled.delete(pluginId);
-    } else {
-      nextDisabled.add(pluginId);
-    }
-    await this.#writeDisabledIds(nextDisabled);
-    this.#disabled = nextDisabled;
+    await this.#options.config?.update(PLUGIN_ENABLEMENT_NAMESPACE, { [pluginId]: enabled });
+    this.#overrides[pluginId] = enabled;
 
     if (enabled) {
       if (!this.#active.has(pluginId)) {
@@ -1568,34 +1560,29 @@ export class PluginManager {
     }
   }
 
-  async #readDisabledIds(): Promise<readonly string[]> {
+  #enabled(id: string): boolean {
+    return this.#locks.has(id) ||
+      (this.#overrides[id] ?? !this.#options.defaultDisabled?.includes(id));
+  }
+
+  async #readOverrides(): Promise<Record<string, boolean>> {
     const config = this.#options.config;
     if (!config) {
-      return [];
+      return {};
     }
     try {
       const document = await config.get(PLUGIN_ENABLEMENT_NAMESPACE);
-      return pluginEnablementSchema.parse(document).disabled;
+      return pluginEnablementSchema.parse(document);
     } catch (error) {
       if (
         error instanceof Error &&
         error.message ===
           `Config schema for ${PLUGIN_ENABLEMENT_NAMESPACE} is unavailable`
       ) {
-        return [];
+        return {};
       }
       throw error;
     }
-  }
-
-  async #writeDisabledIds(disabled: ReadonlySet<string>): Promise<void> {
-    const config = this.#options.config;
-    if (!config) {
-      return;
-    }
-    await config.update(PLUGIN_ENABLEMENT_NAMESPACE, {
-      disabled: [...disabled],
-    });
   }
 
   #sourceVersion(pluginId: string): string {
@@ -1614,7 +1601,7 @@ export class PluginManager {
       id: pluginId,
       version: record?.version ?? this.#sourceVersion(pluginId),
       status: record?.status ?? "discovered",
-      enabled: !this.#disabled.has(pluginId),
+      enabled: this.#enabled(pluginId),
       locked: lockReason !== undefined,
     };
     return lockReason === undefined ? entry : { ...entry, lockReason };

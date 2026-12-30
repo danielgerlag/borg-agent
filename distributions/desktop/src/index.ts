@@ -1,4 +1,4 @@
-import { defineDistribution } from "@borg-agent/kernel";
+import { defineDistribution } from "@borg-agent/kernel/distribution";
 
 export const desktopDistribution = defineDistribution({
   id: "borg.desktop",

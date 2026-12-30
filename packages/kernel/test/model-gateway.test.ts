@@ -1,10 +1,6 @@
 import type { DataClassification } from "@borg-agent/contracts";
-import type {
-  ConfigStoreProvider,
-  JsonValue,
-  StoreEntry,
-  StoreTransactionOperation,
-} from "@borg-agent/plugin-sdk";
+import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
+import type { JsonValue, StoreEntry, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
 import { executionIdSchema } from "../src/execution-security";

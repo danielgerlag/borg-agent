@@ -5,11 +5,8 @@ import {
   type PromptScanFinding,
   type PromptScanStage,
 } from "@borg-agent/contracts";
-import type {
-  Disposable,
-  PromptScanContext,
-  PromptScannerContribution,
-} from "@borg-agent/plugin-sdk";
+import type { Disposable } from "@borg-agent/plugin-sdk";
+import type { PromptScanContext, PromptScannerContribution } from "@borg-agent/plugin-sdk/capabilities";
 
 const SCANNER_ID = /^[a-z0-9]+(?:[.-][a-z0-9-]+)*$/;
 const MAX_SCANNER_ID_LENGTH = 200;

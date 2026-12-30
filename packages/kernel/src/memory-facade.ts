@@ -3,14 +3,13 @@ import {
   personaIdSchema,
   type DataClassification,
 } from "@borg-agent/contracts";
-import {
-  z,
-  type Disposable,
-  type MemoryProviderContribution,
-  type MemoryQuery,
-  type MemoryRecord,
-  type MemoryWriteInput,
-} from "@borg-agent/plugin-sdk";
+import { z, type Disposable } from "@borg-agent/plugin-sdk";
+import type {
+  MemoryProviderContribution,
+  MemoryQuery,
+  MemoryRecord,
+  MemoryWriteInput,
+} from "@borg-agent/plugin-sdk/capabilities";
 import { randomUUID } from "node:crypto";
 
 const DEFAULT_RECALL_LIMIT = 8;

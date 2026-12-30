@@ -1,16 +1,18 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { oauthGrantKey } from "@borg-agent/contracts";
 import type {
   ChannelAdapter,
   ChannelInboundDraft,
-  Disposable,
-  JsonValue,
-  PluginBus,
-  PluginContext,
   PluginHttp,
   PluginOAuth,
   PluginOAuthConnectRequest,
   OAuthSessionSnapshot,
+} from "@borg-agent/plugin-sdk/capabilities";
+import type {
+  Disposable,
+  JsonValue,
+  PluginBus,
+  PluginContext,
   StoreEntry,
   StoreTransactionOperation,
   ToolContribution,

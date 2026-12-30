@@ -1,14 +1,10 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  z,
-  type PluginContext,
-  type SandboxRunInput,
-  type ToolContribution,
-} from "@borg-agent/plugin-sdk";
+import { z, type PluginContext, type ToolContribution } from "@borg-agent/plugin-sdk";
+import type { SandboxRunInput } from "@borg-agent/plugin-sdk/capabilities";
 import { SandboxFactory } from "../../sandbox/src/sandbox-factory";
 import {
   default as corePlugin,

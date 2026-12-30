@@ -1,8 +1,4 @@
-import type {
-  PluginProcess,
-  PluginProcessExit,
-  PluginProcessSpawnOptions,
-} from "@borg-agent/plugin-sdk";
+import type { PluginProcess, PluginProcessExit, PluginProcessSpawnOptions } from "@borg-agent/plugin-sdk/capabilities";
 import { spawn, type ChildProcess } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 

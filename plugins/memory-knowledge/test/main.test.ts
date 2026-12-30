@@ -1,12 +1,7 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
-import {
-  createTestHarness,
-  type JsonValue,
-  type MemoryProviderContribution,
-  type MemoryRecord,
-  type PluginContext,
-  type StoreEntry,
-} from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
+import { type JsonValue, type PluginContext, type StoreEntry } from "@borg-agent/plugin-sdk";
+import type { MemoryProviderContribution, MemoryRecord } from "@borg-agent/plugin-sdk/capabilities";
 import { describe, expect, it } from "vitest";
 import { MemoryFacade } from "../../../packages/kernel/src/memory-facade";
 import manifest from "../borg.plugin.json";

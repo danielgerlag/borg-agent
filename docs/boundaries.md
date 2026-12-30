@@ -23,7 +23,7 @@ node scripts/check-native-form-controls.mjs
 - `packages/contracts/src` may import `zod` and relative files inside that directory.
 - `packages/kernel/src` and `packages/plugin-sdk/src` may import `@borg-agent/contracts` only as the bare specifier `@borg-agent/contracts`. A capability subpath fails. Those packages may import no `@borg/plugin-*` package other than `@borg-agent/plugin-sdk`. Relative imports must stay inside that package's `src`.
 - `packages/kernel`, `packages/plugin-sdk`, and `packages/contracts` must not list or import `@borg/host-services` or an `@borg/distribution-*` package. The dependency check covers `dependencies`, `devDependencies`, `peerDependencies`, and `optionalDependencies`.
-- A distribution's `src` may import `@borg-agent/kernel`, `@borg/harness`, `zod`, and relative files inside that directory.
+- A distribution's `src` may import `@borg-agent/kernel`, `@borg-agent/kernel/distribution`, `@borg/harness`, `zod`, and relative files inside that directory.
 
 **Contracts root.** Every `packages/contracts` export other than `.` must point at `./dist/<name>.js`. The import graph from `packages/contracts/src/index.ts` must not reach `packages/contracts/src/<name>.ts` for any of those subpaths. The subpaths are `./calendar`, `./connector-accounts`, `./contacts`, `./drive`, and `./web-search`.
 
@@ -33,7 +33,7 @@ node scripts/check-native-form-controls.mjs
 
 - `plugins/graphs` must not import or depend on `langgraph` or `@langchain/langgraph`.
 - A plugin source may import another plugin package, other than `@borg-agent/plugin-sdk`, only as `@borg/plugin-<name>/contract`, and `dependencies` must list that package.
-- A relative import that resolves inside a different directory under `plugins/` fails.
+- Relative imports must stay inside the plugin directory. Every activatable package exports `./borg.plugin.json`.
 - `src/contract.ts` may import `zod`, `@borg-agent/contracts`, `@borg-agent/contracts/<subpath>` where the subpath matches `[a-z0-9-]+`, or `@borg/plugin-<name>/contract`.
 - If `dependencies`, `devDependencies`, `peerDependencies`, or `optionalDependencies` lists another `@borg/plugin-*` package, some file under that plugin's `src` must import `<package>/contract`.
 - A plugin with `src/contract.ts` must export `./contract`. The export target must be `./dist/contract.js`. Exporting `./contract` requires `src/contract.ts`. It also requires the tsconfig named by the package's `build` script (`tsc -p <file>`, or `tsconfig.main.json` if the script names none) to exist and to list `src/contract.ts`, `src/*.ts`, or `src/**/*.ts` in `include`.
@@ -42,3 +42,7 @@ node scripts/check-native-form-controls.mjs
 `scripts/check-editable-for-lists.mjs` fails a `<For>` block in `apps/**/*.tsx` or `plugins/**/*.tsx` that contains `onInput`, because `<For>` keys by object identity and remounts the input on each keystroke. `plugins/graphs/src/field-renderer.tsx` is the allowlisted exception.
 
 `scripts/check-native-form-controls.mjs` fails a native `<input>`, `<textarea>`, `<select>`, or `<details>` in those same trees. Allowed `<input>` types are `range`, `color`, `file`, and `hidden`. The script tells you to use `@borg/ui-kit` `TextField`, `Checkbox`, `Switch`, `Select`, `Dialog`, or `Collapsible`.
+
+The import scanner parses TypeScript and TSX, including dynamic imports with template literals. It cannot determine a package name computed entirely at runtime.
+
+The desktop wire test loads contract entry points from source. A separate validation snapshot records inline checks and transforms that JSON Schema omits. Changes inside referenced helper functions still need behavioral tests.

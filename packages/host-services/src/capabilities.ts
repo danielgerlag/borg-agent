@@ -1,5 +1,5 @@
 import type { CapabilityProvider, CapabilityScope, HostCapabilities } from "@borg-agent/kernel";
-import type { PluginCapabilities, PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
+import type { PluginCapabilities, PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk/capabilities";
 
 // Plugin identity is supplied by the kernel, never by the caller.
 type Owned<T> = {

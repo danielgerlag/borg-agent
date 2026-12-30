@@ -9,7 +9,8 @@ import {
   type LoopRunSnapshot,
   type LoopStartInput,
 } from "@borg-agent/contracts";
-import type { AgentProfile, Disposable, JsonValue, LoopStrategyContribution, ModelMessage } from "@borg-agent/plugin-sdk";
+import type { AgentProfile, Disposable, JsonValue, ModelMessage } from "@borg-agent/plugin-sdk";
+import type { LoopStrategyContribution } from "@borg-agent/plugin-sdk/capabilities";
 import { randomUUID } from "node:crypto";
 import {
   type ExecutionBinding,

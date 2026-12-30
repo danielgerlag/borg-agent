@@ -1,6 +1,6 @@
 import { react } from "../../../plugins/loop-strategies/src";
+import type { ConfigStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import {
-  type ConfigStoreProvider,
   type JsonValue,
   type LlmProviderContribution,
   type ProviderEgress,

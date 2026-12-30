@@ -1,4 +1,4 @@
-import type { LoopStrategyContribution, PluginSandbox } from "@borg-agent/plugin-sdk";
+import type { LoopStrategyContribution, PluginSandbox } from "@borg-agent/plugin-sdk/capabilities";
 
 export const react: LoopStrategyContribution = {
   id: "react",

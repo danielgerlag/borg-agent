@@ -1,11 +1,9 @@
 import type {
   ChannelInboundDraft,
-  Disposable,
-  JsonValue,
-  PluginLogger,
   PluginWebSocketConnection,
   PluginWebSockets,
-} from "@borg-agent/plugin-sdk";
+} from "@borg-agent/plugin-sdk/capabilities";
+import type { Disposable, JsonValue, PluginLogger } from "@borg-agent/plugin-sdk";
 import {
   initialGatewayState,
   reduceGateway,

@@ -1,4 +1,4 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   copilotConnect,
   copilotDisconnect,
@@ -6,8 +6,8 @@ import {
   copilotPollDeviceFlow,
   copilotStartDeviceFlow,
 } from "../src/contract";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import {
-  createTestHarness,
   type Disposable,
   type LlmProviderContribution,
   type PluginBus,

@@ -1,4 +1,4 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import { embeddedContentRegistered } from "@borg/plugin-chat/contract";
 import {
   mcpAppDiscovered,
@@ -9,8 +9,8 @@ import {
   mcpAppsCancelTool,
   mcpAppsInvokeTool,
 } from "../src/contract";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import {
-  createTestHarness,
   type JsonValue,
   type PluginBus,
   type PluginContext,

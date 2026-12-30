@@ -1,12 +1,6 @@
 import { skillSchema, type Skill } from "@borg-agent/contracts";
-import type {
-  JsonValue,
-  PluginHttp,
-  PluginSkills,
-  PluginStore,
-  StoreEntry,
-  StoreTransactionOperation,
-} from "@borg-agent/plugin-sdk";
+import type { JsonValue, PluginStore, StoreEntry, StoreTransactionOperation } from "@borg-agent/plugin-sdk";
+import type { PluginHttp, PluginSkills } from "@borg-agent/plugin-sdk/capabilities";
 import { describe, expect, it } from "vitest";
 import { createSkillRegistry } from "../src/skill-registry";
 

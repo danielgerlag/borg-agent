@@ -7,10 +7,9 @@ import {
   defineTool,
   z,
   type LlmProviderContribution,
-  type MemoryProviderContribution,
-  type MemoryRecord,
   type ProviderEgress,
 } from "@borg-agent/plugin-sdk";
+import type { MemoryProviderContribution, MemoryRecord } from "@borg-agent/plugin-sdk/capabilities";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";

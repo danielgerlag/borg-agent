@@ -1,17 +1,17 @@
-import { createFakePluginContext } from "@borg-agent/plugin-sdk";
+import { createFakePluginContext } from "@borg-agent/plugin-sdk/testing";
 import {
   coinbaseDisconnect,
   coinbaseGetStatus,
   coinbaseVerify,
 } from "../src/contract";
+import { createTestHarness } from "@borg-agent/plugin-sdk/testing";
 import {
-  createTestHarness,
   type Disposable,
   type PluginBus,
   type PluginContext,
-  type PluginHttp,
   type ToolContribution,
 } from "@borg-agent/plugin-sdk";
+import type { PluginHttp } from "@borg-agent/plugin-sdk/capabilities";
 import coinbasePlugin from "../src/main";
 import { coinbaseConfigSchema } from "../src/config";
 
