@@ -1,5 +1,5 @@
 import type { CostSummary, UsageRecord } from "@borg-agent/contracts";
-import type { PluginCapabilities, PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
+import type { LoopStrategyContribution, PluginCapabilities, PluginCost, PluginPersonas } from "@borg-agent/plugin-sdk";
 import type { ClassificationService } from "./classification-service";
 import type { CommandEventBus } from "./command-event-bus";
 import type { LoopManager } from "./loop-manager";
@@ -58,7 +58,14 @@ export interface HostServiceContext {
   readonly logError: (message: string, error: unknown) => void;
 }
 
+/** Only trusted hosts can interpret model output as executable code. */
+export interface HostLoopStrategy extends LoopStrategyContribution {
+  readonly instruction?: string;
+  parseCode?(content: string): { language: "javascript" | "python"; source: string } | undefined;
+}
+
 export interface HostModules {
+  readonly strategies?: readonly HostLoopStrategy[];
   readonly services: HostServices;
   /** Connect modules which need the loop runner before activating plugins. */
   connect?(loops: Pick<LoopManager, "start" | "get" | "cancel">): Pick<HostServices, "a2a">;

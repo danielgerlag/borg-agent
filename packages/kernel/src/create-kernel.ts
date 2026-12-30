@@ -285,6 +285,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     prompts,
     workspaces,
     sandbox,
+    modules?.strategies,
   );
   const plugins = new PluginManager(bus, KERNEL_API_VERSION, {
     config,

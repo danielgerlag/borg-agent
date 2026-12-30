@@ -74,7 +74,7 @@ export function createPersonasSettings(
     const [promptTemplates, setPromptTemplates] = createSignal<
       PromptTemplate[]
     >([]);
-    const [loopStrategy, setLoopStrategy] = createSignal<"react" | "code-act">(
+    const [loopStrategy, setLoopStrategy] = createSignal<string>(
       "react",
     );
     const [skillIds, setSkillIds] = createSignal<string[]>([]);

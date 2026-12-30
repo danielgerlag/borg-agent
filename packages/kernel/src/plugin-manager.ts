@@ -61,6 +61,7 @@ const optionalServices: Partial<Record<keyof PluginCapabilities, keyof HostServi
 };
 
 const capabilityPermissions: Record<keyof PluginCapabilities, readonly string[]> = {
+  loopStrategies: ["loops.strategy"],
   persistence: [],
   executions: ["executions.manage"],
   cost: ["cost.read"],
@@ -1025,6 +1026,13 @@ export class PluginManager {
                   ? AbortSignal.any([operation.signal, controller.signal])
                   : controller.signal,
             );
+          },
+        },
+        loopStrategies: {
+          register: (strategy) => {
+            assertPermission("loops.strategy");
+            assertContribution("loopStrategy");
+            return stage(() => requireLoops().registerStrategy(manifest.id, strategy));
           },
         },
         loops: {

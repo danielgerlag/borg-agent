@@ -483,6 +483,9 @@ importers:
       '@borg/plugin-graphs':
         specifier: workspace:*
         version: link:../../plugins/graphs
+      '@borg/plugin-loop-strategies':
+        specifier: workspace:*
+        version: link:../../plugins/loop-strategies
       '@borg/plugin-personas':
         specifier: workspace:*
         version: link:../../plugins/personas
@@ -912,6 +915,12 @@ importers:
       zod:
         specifier: 4.6.5
         version: 4.6.5
+
+  plugins/loop-strategies:
+    dependencies:
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
 
   plugins/mcp:
     dependencies:

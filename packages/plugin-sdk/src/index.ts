@@ -25,6 +25,7 @@ import type {
   ModelCompletionRequest,
   ModelCompletionResult,
   ModelGatewayRequest,
+  ModelMessage,
   ModelOperationKey,
   ModelUsage,
   ParentExecutionGrant,
@@ -324,6 +325,26 @@ export interface ExecutionBinding {
 export interface PluginExecutions {
   bind(intent: ExecutionBindIntent): Promise<ExecutionBinding>;
   grant(executionId: ExecutionId): Promise<ParentExecutionGrant>;
+}
+
+export interface LoopTurn {
+  readonly runId: string;
+  readonly turn: number;
+  readonly signal: AbortSignal;
+}
+
+/** Wrappers must await next exactly once. The kernel owns all inputs and results. */
+export type LoopCallWrapper = (turn: LoopTurn, next: () => Promise<void>) => Promise<void>;
+
+export interface LoopStrategyContribution {
+  readonly id: string;
+  readonly useTools?: boolean;
+  /** Extra context goes through the normal input scanner as user content. */
+  beforeModel?(turn: LoopTurn): Promise<string | void> | string | void;
+  wrapModelCall?: LoopCallWrapper;
+  wrapToolCall?: LoopCallWrapper;
+  afterTurn?(turn: LoopTurn): void | Promise<void>;
+  onCompact?(turn: LoopTurn, discarded: readonly ModelMessage[]): Promise<string | void> | string | void;
 }
 
 export interface PluginLoops {
@@ -791,6 +812,7 @@ export interface PluginBus {
 }
 
 export interface PluginCapabilities {
+  readonly loopStrategies: { register(strategy: LoopStrategyContribution): Disposable };
   readonly persistence: PluginPersistenceContributions;
   readonly executions: PluginExecutions;
   readonly cost: PluginCost;

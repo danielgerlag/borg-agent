@@ -1,4 +1,5 @@
-import type { HostServices } from "./host-services";
+import { compactHistory, wrapCall } from "./loop-hooks";
+import type { HostLoopStrategy, HostServices } from "./host-services";
 import {
   loopEventSchema,
   loopRunSnapshotSchema,
@@ -8,7 +9,7 @@ import {
   type LoopRunSnapshot,
   type LoopStartInput,
 } from "@borg-agent/contracts";
-import type { Disposable, JsonValue, ModelMessage } from "@borg-agent/plugin-sdk";
+import type { Disposable, JsonValue, LoopStrategyContribution, ModelMessage } from "@borg-agent/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import {
   type ExecutionBinding,
@@ -45,6 +46,7 @@ interface LoopEventSubscription {
 
 type ParsedLoopStartInput = ReturnType<typeof loopStartInputSchema.parse>;
 type ResolvedLoopStartInput = ParsedLoopStartInput & {
+  readonly strategy: HostLoopStrategy;
   readonly allowedTools: readonly string[];
   readonly additionalAllowedTools?: readonly string[] | undefined;
   readonly systemPrompt?: string | undefined;
@@ -54,25 +56,6 @@ type WithoutTimestamp<T> = T extends { readonly timestamp: string }
   : never;
 type LoopEventCandidate = WithoutTimestamp<LoopEvent>;
 const APPROVED_TOKEN_REPLAY_INTERVAL_MS = 20;
-const CODEACT_INSTRUCTION =
-  "Act by emitting one fenced javascript or python block. When the task is done, reply with the final answer and no code fence.";
-
-function parseCodeFence(
-  content: string,
-): { language: "javascript" | "python"; source: string } | undefined {
-  const match = content.match(
-    /```(javascript|js|python|py)[ \t]*\n([\s\S]*?)```/i,
-  );
-  if (!match) {
-    return undefined;
-  }
-  const tag = match[1]!.toLowerCase();
-  return {
-    language: tag === "python" || tag === "py" ? "python" : "javascript",
-    source: match[2] ?? "",
-  };
-}
-
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
     for (const entry of Object.values(value)) {
@@ -84,6 +67,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 export class LoopManager {
+  readonly #strategies = new Map<string, { strategy: HostLoopStrategy; signal?: AbortSignal }>();
   readonly #runs = new Map<string, LoopRun>();
   readonly #subscribers = new Map<
     symbol,
@@ -107,7 +91,12 @@ export class LoopManager {
     readonly prompts?: PromptAssembler,
     readonly workspaces?: WorkspaceService,
     readonly sandboxes?: HostServices["sandbox"],
+    strategies: readonly HostLoopStrategy[] = [],
   ) {
+    for (const strategy of strategies) {
+      if (this.#strategies.has(strategy.id)) throw new Error(`Duplicate strategy ${strategy.id}`);
+      this.#strategies.set(strategy.id, { strategy });
+    }
     this.tools.interactions.subscribe((pending) => {
       const waitingRunIds = new Set(
         pending.flatMap((interaction) => {
@@ -159,6 +148,33 @@ export class LoopManager {
     });
   }
 
+  registerStrategy(pluginId: string, contribution: LoopStrategyContribution): Disposable {
+    const { id, useTools, beforeModel, wrapModelCall, wrapToolCall, afterTurn, onCompact } = contribution;
+    if (!id.startsWith(`${pluginId}.`) || !/^[a-z][a-z0-9.-]{1,159}$/.test(id)) {
+      throw new Error(`Strategy id must be namespaced under ${pluginId}`);
+    }
+    if (this.#strategies.has(id)) throw new Error(`Duplicate strategy ${id}`);
+    const controller = new AbortController();
+    // Copy only public hooks. Plugin objects cannot supply a host code parser.
+    const strategy: LoopStrategyContribution = {
+      id,
+      ...(useTools !== undefined && { useTools }),
+      ...(beforeModel && { beforeModel }),
+      ...(wrapModelCall && { wrapModelCall }),
+      ...(wrapToolCall && { wrapToolCall }),
+      ...(afterTurn && { afterTurn }),
+      ...(onCompact && { onCompact }),
+    };
+    this.#strategies.set(id, { strategy, signal: controller.signal });
+    return {
+      dispose: () => {
+        if (controller.signal.aborted) return;
+        this.#strategies.delete(id);
+        controller.abort();
+      },
+    };
+  }
+
   async start(
     candidate: LoopStartInput,
     ownerPluginId = "kernel.loop",
@@ -175,12 +191,18 @@ export class LoopManager {
     if (this.personas && (!persona || persona.archived)) {
       throw new Error(`Persona ${parsedInput.personaId} is unavailable`);
     }
-    if (
-      persona?.loopStrategy !== undefined &&
-      persona.loopStrategy !== "react" &&
-      persona.loopStrategy !== "code-act"
-    ) {
-      throw new Error(`Loop strategy ${persona.loopStrategy} is not implemented`);
+    if (persona && parsedInput.strategyId && parsedInput.strategyId !== persona.loopStrategy) {
+      throw new Error("The selected persona fixes the loop strategy");
+    }
+    const strategyId = parsedInput.strategyId ?? persona?.loopStrategy ?? "react";
+    const entry = this.#strategies.get(strategyId);
+    const strategy = entry?.strategy ?? (strategyId === "react" ? { id: strategyId } : undefined);
+    if (!strategy) throw new Error(`Loop strategy ${strategyId} is unavailable`);
+    if (strategy.parseCode && persona?.loopStrategy !== strategyId) {
+      throw new Error("Code execution requires a matching persona");
+    }
+    if (entry?.signal) {
+      ownerSignal = ownerSignal ? AbortSignal.any([ownerSignal, entry.signal]) : entry.signal;
     }
     if (
       persona?.toolExecutionMode !== undefined &&
@@ -235,6 +257,7 @@ export class LoopManager {
         : undefined;
     const input: ResolvedLoopStartInput = {
       ...parsedInput,
+      strategy,
       personaId: persona?.id ?? parsedInput.personaId,
       providerId:
         parsedInput.providerId ??
@@ -251,7 +274,7 @@ export class LoopManager {
         persona && parsedInput.allowedTools
           ? parsedInput.allowedTools
           : undefined,
-      systemPrompt: assembled?.system,
+      systemPrompt: [assembled?.system, strategy.instruction].filter(Boolean).join("\n\n"),
     };
     const now = new Date().toISOString();
     const controller = new AbortController();
@@ -500,21 +523,18 @@ export class LoopManager {
       );
       run.controller.signal.throwIfAborted();
       await this.tools.prepareRun(run.snapshot.id);
-      if (persona?.loopStrategy === "code-act") {
-        await this.#runCodeAct({
-          run,
-          input,
-          execution,
-          workspaceRoot: workspace?.rootPath,
-          messages,
-          providerId,
-          modelId,
-        });
-        return;
-      }
-      for (let turn = 0; turn < 8; turn += 1) {
+      const { strategy, maxTurns = 8 } = input;
+      if (strategy.parseCode && !workspace) throw new Error("CodeAct requires a session workspace");
+      if (strategy.parseCode && !this.sandboxes) throw new Error("Sandbox factory is unavailable");
+      const prompt = messages.at(-1)!;
+      for (let turn = 0; turn < maxTurns; turn += 1) {
         run.controller.signal.throwIfAborted();
         await this.#waitAtSafePoint(run);
+        const context = Object.freeze({ runId: run.snapshot.id, turn, signal: run.controller.signal });
+        await compactHistory(messages, prompt, input.maxHistoryMessages, strategy, context);
+        context.signal.throwIfAborted();
+        const hint = await strategy.beforeModel?.(context);
+        context.signal.throwIfAborted();
         this.#update(run, { status: "running" });
         this.#emit({
           type: "model_start",
@@ -523,55 +543,57 @@ export class LoopManager {
           modelId,
         });
         let streamed = false;
-        const completion = await this.models.complete(
-          {
-            ownerPluginId: run.ownerPluginId,
-            feature: "loop",
-            runId: run.snapshot.id,
-          },
-          {
-            executionId: execution.id,
-            operationKey: modelOperationKeySchema.parse(
-              `${input.security.operationPrefix}/model/${turn}`,
-            ),
-            providerId,
-            modelId,
-            messages,
-            tools: run.toolInvocationAllowed
-              ? this.tools.listDefinitions(
-                  input.allowedTools,
-                  input.additionalAllowedTools,
-                  run.snapshot.id,
-                )
-              : [],
-          },
-          run.controller.signal,
-          {
-            onPolicyWait: (interactionId) => {
-              run.activePolicyInteractionId = interactionId;
-              if (!this.#announcedInteractionIds.has(interactionId)) {
-                this.#announcedInteractionIds.add(interactionId);
-                this.#update(run, { status: "waiting" });
+        const completion = await wrapCall(strategy.wrapModelCall, context, () =>
+          this.models.complete(
+            {
+              ownerPluginId: run.ownerPluginId,
+              feature: "loop",
+              runId: run.snapshot.id,
+            },
+            {
+              executionId: execution.id,
+              operationKey: modelOperationKeySchema.parse(
+                `${input.security.operationPrefix}/model/${turn}`,
+              ),
+              providerId,
+              modelId,
+              messages: hint ? [...messages, { role: "user", content: hint }] : messages,
+              tools: strategy.useTools !== false && run.toolInvocationAllowed
+                ? this.tools.listDefinitions(
+                    input.allowedTools,
+                    input.additionalAllowedTools,
+                    run.snapshot.id,
+                  )
+                : [],
+            },
+            run.controller.signal,
+            {
+              onPolicyWait: (interactionId) => {
+                run.activePolicyInteractionId = interactionId;
+                if (!this.#announcedInteractionIds.has(interactionId)) {
+                  this.#announcedInteractionIds.add(interactionId);
+                  this.#update(run, { status: "waiting" });
+                  this.#emit({
+                    type: "interaction_wait",
+                    runId: run.snapshot.id,
+                    interactionId,
+                    kind: "classification",
+                  });
+                }
+              },
+              onApprovedToken: async (token) => {
+                streamed = true;
                 this.#emit({
-                  type: "interaction_wait",
+                  type: "model_token",
                   runId: run.snapshot.id,
-                  interactionId,
-                  kind: "classification",
+                  token,
                 });
-              }
+                await new Promise<void>((resolve) => {
+                  setTimeout(resolve, APPROVED_TOKEN_REPLAY_INTERVAL_MS);
+                });
+              },
             },
-            onApprovedToken: async (token) => {
-              streamed = true;
-              this.#emit({
-                type: "model_token",
-                runId: run.snapshot.id,
-                token,
-              });
-              await new Promise<void>((resolve) => {
-                setTimeout(resolve, APPROVED_TOKEN_REPLAY_INTERVAL_MS);
-              });
-            },
-          },
+          ),
         );
         if (run.activePolicyInteractionId) {
           this.#announcedInteractionIds.delete(
@@ -597,6 +619,21 @@ export class LoopManager {
         });
         this.#refreshUsage(run, completion.providerId, completion.modelId);
 
+        const fence = strategy.parseCode?.(completion.content ?? "");
+        if (fence && this.sandboxes && workspace) {
+          const result = await this.sandboxes.run({
+            kind: fence.language === "python" ? "uv" : "node",
+            root: workspace.rootPath,
+            source: fence.source,
+            signal: context.signal,
+          });
+          messages.push(
+            { role: "assistant", content: completion.content ?? "" },
+            { role: "user", content: `Sandbox exit ${result.exitCode}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}` },
+          );
+          await strategy.afterTurn?.(context);
+          continue;
+        }
         if (completion.toolCalls?.length) {
           messages.push({
             role: "assistant",
@@ -605,7 +642,7 @@ export class LoopManager {
           });
           for (const toolCall of completion.toolCalls) {
             await this.#waitAtSafePoint(run);
-            if (!run.toolInvocationAllowed) {
+            if (strategy.useTools === false || !run.toolInvocationAllowed) {
               throw new ToolInvocationError(
                 "forbidden",
                 `Plugin ${run.ownerPluginId} cannot invoke tools from a loop`,
@@ -634,26 +671,28 @@ export class LoopManager {
               );
             };
             try {
-              output = await this.tools.invoke(toolCall.name, toolCall.input, {
-                callerPluginId: run.ownerPluginId,
-                runId: run.snapshot.id,
-                toolCallId: toolCall.id,
-                signal: run.controller.signal,
-                beforeAuthorization: refreshExecutionClassification,
-                beforeCommit: refreshExecutionClassification,
-                onInteraction: (interactionId) => {
-                  if (!this.#announcedInteractionIds.has(interactionId)) {
-                    this.#announcedInteractionIds.add(interactionId);
-                    this.#update(run, { status: "waiting" });
-                    this.#emit({
-                      type: "interaction_wait",
-                      runId: run.snapshot.id,
-                      interactionId,
-                      kind: "tool_approval",
-                    });
-                  }
-                },
-              });
+              output = await wrapCall(strategy.wrapToolCall, context, () =>
+                this.tools.invoke(toolCall.name, toolCall.input, {
+                  callerPluginId: run.ownerPluginId,
+                  runId: run.snapshot.id,
+                  toolCallId: toolCall.id,
+                  signal: run.controller.signal,
+                  beforeAuthorization: refreshExecutionClassification,
+                  beforeCommit: refreshExecutionClassification,
+                  onInteraction: (interactionId) => {
+                    if (!this.#announcedInteractionIds.has(interactionId)) {
+                      this.#announcedInteractionIds.add(interactionId);
+                      this.#update(run, { status: "waiting" });
+                      this.#emit({
+                        type: "interaction_wait",
+                        runId: run.snapshot.id,
+                        interactionId,
+                        kind: "tool_approval",
+                      });
+                    }
+                  },
+                }),
+              );
             } finally {
               run.activeToolCallId = undefined;
               run.activeToolPluginId = undefined;
@@ -673,10 +712,12 @@ export class LoopManager {
               output,
             });
           }
+          await strategy.afterTurn?.(context);
           continue;
         }
 
         if (completion.content !== undefined) {
+          await strategy.afterTurn?.(context);
           run.controller.signal.throwIfAborted();
           await this.#closeOwnedExecution(run, "completed");
           this.#update(run, {
@@ -692,7 +733,7 @@ export class LoopManager {
         }
         throw new Error("Model returned neither content nor tool calls");
       }
-      throw new Error("ReAct loop exceeded its eight-turn budget");
+      throw new Error(`${strategy.id} loop exceeded its ${maxTurns}-turn budget`);
     } catch (error) {
       this.#refreshUsage(run, providerId, modelId);
       if (run.controller.signal.aborted) {
@@ -726,145 +767,6 @@ export class LoopManager {
         run.toolPolicy = undefined;
       }
     }
-  }
-
-  async #runCodeAct(args: {
-    readonly run: LoopRun;
-    readonly input: ResolvedLoopStartInput;
-    readonly execution: ExecutionBinding;
-    readonly workspaceRoot: string | undefined;
-    readonly messages: ModelMessage[];
-    readonly providerId?: string | undefined;
-    readonly modelId?: string | undefined;
-  }): Promise<void> {
-    const { run, input, execution, messages } = args;
-    let { providerId, modelId } = args;
-    if (!args.workspaceRoot) {
-      throw new Error("CodeAct requires a session workspace");
-    }
-    if (!this.sandboxes) {
-      throw new Error("Sandbox factory is unavailable");
-    }
-    const sandboxes = this.sandboxes;
-    const workspaceRoot = args.workspaceRoot;
-    if (messages[0]?.role === "system") {
-      messages[0] = {
-        role: "system",
-        content: `${messages[0].content}\n\n${CODEACT_INSTRUCTION}`,
-      };
-    } else {
-      messages.unshift({ role: "system", content: CODEACT_INSTRUCTION });
-    }
-    for (let turn = 0; turn < 8; turn += 1) {
-      run.controller.signal.throwIfAborted();
-      await this.#waitAtSafePoint(run);
-      this.#update(run, { status: "running" });
-      this.#emit({
-        type: "model_start",
-        runId: run.snapshot.id,
-        providerId,
-        modelId,
-      });
-      let streamed = false;
-      const completion = await this.models.complete(
-        {
-          ownerPluginId: run.ownerPluginId,
-          feature: "loop",
-          runId: run.snapshot.id,
-        },
-        {
-          executionId: execution.id,
-          operationKey: modelOperationKeySchema.parse(
-            `${input.security.operationPrefix}/model/${turn}`,
-          ),
-          providerId,
-          modelId,
-          messages,
-          tools: [],
-        },
-        run.controller.signal,
-        {
-          onPolicyWait: (interactionId) => {
-            run.activePolicyInteractionId = interactionId;
-            if (!this.#announcedInteractionIds.has(interactionId)) {
-              this.#announcedInteractionIds.add(interactionId);
-              this.#update(run, { status: "waiting" });
-              this.#emit({
-                type: "interaction_wait",
-                runId: run.snapshot.id,
-                interactionId,
-                kind: "classification",
-              });
-            }
-          },
-          onApprovedToken: async (token) => {
-            streamed = true;
-            this.#emit({
-              type: "model_token",
-              runId: run.snapshot.id,
-              token,
-            });
-            await new Promise<void>((resolve) => {
-              setTimeout(resolve, APPROVED_TOKEN_REPLAY_INTERVAL_MS);
-            });
-          },
-        },
-      );
-      if (run.activePolicyInteractionId) {
-        this.#announcedInteractionIds.delete(run.activePolicyInteractionId);
-        run.activePolicyInteractionId = undefined;
-      }
-      providerId = completion.providerId;
-      modelId = completion.modelId;
-      await this.#waitAtSafePoint(run);
-      if (completion.content && !streamed) {
-        this.#emit({
-          type: "model_token",
-          runId: run.snapshot.id,
-          token: completion.content,
-        });
-      }
-      this.#emit({
-        type: "model_end",
-        runId: run.snapshot.id,
-        providerId,
-        modelId,
-      });
-      this.#refreshUsage(run, completion.providerId, completion.modelId);
-      const fence = parseCodeFence(completion.content ?? "");
-      if (fence) {
-        const result = await sandboxes.run({
-          kind: fence.language === "python" ? "uv" : "node",
-          root: workspaceRoot,
-          source: fence.source,
-          signal: run.controller.signal,
-        });
-        messages.push({
-          role: "assistant",
-          content: completion.content ?? "",
-        });
-        messages.push({
-          role: "user",
-          content: `Sandbox exit ${result.exitCode}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
-        });
-        continue;
-      }
-      if (completion.content !== undefined) {
-        await this.#closeOwnedExecution(run, "completed");
-        this.#update(run, {
-          status: "completed",
-          output: completion.content,
-        });
-        this.#emit({
-          type: "final",
-          runId: run.snapshot.id,
-          output: completion.content,
-        });
-        return;
-      }
-      throw new Error("Model returned empty CodeAct content");
-    }
-    throw new Error("CodeAct loop exceeded its eight-turn budget");
   }
 
   async #closeOwnedExecution(

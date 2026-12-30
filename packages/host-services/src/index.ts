@@ -1,3 +1,4 @@
+import { codeAct, react } from "@borg/plugin-loop-strategies/service";
 import type { HostModules, HostServiceContext } from "@borg-agent/kernel";
 import type { Disposable } from "@borg-agent/plugin-sdk";
 import { A2AService, A2A_OWNER_PLUGIN_ID } from "@borg/plugin-a2a/service";
@@ -35,6 +36,7 @@ export function desktopModules(context: HostServiceContext): HostModules {
   let watch: Disposable | undefined;
 
   return {
+    strategies: [react, codeAct],
     services: {
       personas, scheduler, processes, http, channels, webSockets, tls, oauth,
       graphContributions: new GraphContributionRegistry(),

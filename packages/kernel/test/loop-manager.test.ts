@@ -1,3 +1,4 @@
+import { codeAct, react } from "../../../plugins/loop-strategies/src";
 import {
   modelOperationKeySchema,
   type LoopStartInput,
@@ -250,10 +251,33 @@ describe("LoopManager", () => {
     }).toThrow();
   });
 
+  it("enforces a configurable turn limit after a complete tool round", async () => {
+    const { loops, interactions, executeEcho } = createRuntime();
+    await expect(loops.start(loopStartInput("bad", { prompt: "echo", maxTurns: 0 }))).rejects.toThrow();
+    const run = await loops.start(loopStartInput("one", { prompt: "echo", maxTurns: 1 }));
+    await vi.waitFor(() => expect(interactions.listPending()).toHaveLength(1));
+    interactions.respond(interactions.listPending()[0]!.id, {
+      kind: "approval",
+      decision: "allow",
+    });
+    await vi.waitFor(() => expect(loops.get(run.id)?.status).toBe("failed"));
+    expect(loops.get(run.id)?.error).toMatch(/1-turn budget/);
+    expect(executeEcho).toHaveBeenCalledOnce();
+  });
+
   it("fails the run when the user denies a tool", async () => {
     const { interactions, loops, executeEcho } = createRuntime();
+    const wrapper = vi.fn();
+    loops.registerStrategy("test.hooks", {
+      id: "test.hooks.deny",
+      async wrapToolCall(_turn, next) {
+        wrapper();
+        await next().catch(() => undefined);
+      },
+    });
     const run = await loops.start(
       loopStartInput("denied-tool", {
+        strategyId: "test.hooks.deny",
         prompt: "use echo",
         allowedTools: ["tools.echo"],
       }),
@@ -265,6 +289,7 @@ describe("LoopManager", () => {
     });
     await vi.waitFor(() => expect(loops.get(run.id)?.status).toBe("failed"));
     expect(loops.get(run.id)?.error).toMatch(/denied/);
+    expect(wrapper).toHaveBeenCalledOnce();
     expect(executeEcho).not.toHaveBeenCalled();
   });
 
@@ -304,8 +329,14 @@ describe("LoopManager", () => {
     });
 
     const live: string[] = [];
+    loops.registerStrategy("test.hooks", {
+      id: "test.hooks.scan",
+      async wrapModelCall(_turn, next) {
+        await next().catch(() => undefined);
+      },
+    });
     const run = await loops.start(
-      loopStartInput("denied-model-output", { prompt: "hello" }),
+      loopStartInput("denied-model-output", { prompt: "hello", strategyId: "test.hooks.scan" }),
     );
     loops.subscribeRun(run.id, "kernel.loop", (event) => {
       if (event.type === "model_token") {
@@ -1257,6 +1288,7 @@ describe("LoopManager", () => {
       undefined,
       workspaces,
       new SandboxFactory(),
+      [react, codeAct],
     );
     const run = await loops.start(
       loopStartInput("code-act-write", {

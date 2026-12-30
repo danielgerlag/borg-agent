@@ -16,7 +16,8 @@
     "@borg/plugin-a2a": "workspace:*",
     "@borg/plugin-personas": "workspace:*",
     "@borg/plugin-channels": "workspace:*",
-    "@borg/plugin-sandbox": "workspace:*"
+    "@borg/plugin-sandbox": "workspace:*",
+    "@borg/plugin-loop-strategies": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -173,7 +173,24 @@ describe("createKernel", () => {
   it("boots headless in plain Node, runs a tool call through the loop, and stops cleanly", async () => {
     dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-kernel-"));
     const toolInputs: { readonly text: string }[] = [];
+    const afterTurn = vi.fn();
+    const compact = vi.fn(() => "summary");
     const plugins: PluginSource[] = [
+      sourceFor({
+        id: "test.strategy",
+        version: "0.1.0",
+        engines: { borg: "^0.1.0" },
+        permissions: ["loops.strategy"],
+        contributes: { kinds: ["loopStrategy"] },
+        activate(context) {
+          context.capability("borg.loopStrategies", "^1").register({
+            id: "test.strategy.short",
+            beforeModel: () => "use the echo tool",
+            afterTurn: ({ turn }) => { afterTurn(turn); },
+            onCompact: compact,
+          });
+        },
+      }),
       sourceFor({
         id: "test.config",
         version: "0.1.0",
@@ -212,6 +229,11 @@ describe("createKernel", () => {
             },
             async complete(request, permit) {
               await permit.commit();
+              const contents = request.messages.map((message) => message.content);
+              expect(contents).toContain("summary");
+              expect(contents).toContain("Echo kernel");
+              expect(contents).toContain("use the echo tool");
+              expect(contents).not.toContain("old");
               const toolMessage = request.messages.find(
                 (message) => message.role === "tool",
               );
@@ -272,12 +294,21 @@ describe("createKernel", () => {
     expect(kernel.plugins.getActivePluginIds()).toEqual([
       "test.config",
       "test.secrets",
+      "test.strategy",
       "borg.mock-llm",
       "test.tools",
     ]);
 
     const run = await kernel.loops.start({
       prompt: "Echo kernel",
+      strategyId: "test.strategy.short",
+      maxHistoryMessages: 2,
+      conversation: [
+        { role: "user", content: "old" },
+        { role: "assistant", content: "answer" },
+        { role: "user", content: "recent" },
+        { role: "assistant", content: "recent response" },
+      ],
       security: {
         kind: "root",
         subject: { kind: "kernel-test", id: "tool-call" },
@@ -301,6 +332,8 @@ describe("createKernel", () => {
       'continued with {"echoed":"kernel"}',
     );
     expect(toolInputs).toEqual([{ text: "kernel" }]);
+    expect(compact).toHaveBeenCalledTimes(2);
+    expect(afterTurn.mock.calls).toEqual([[0], [1]]);
 
     await kernel.stop();
     expect(kernel.plugins.getActivePluginIds()).toEqual([]);
