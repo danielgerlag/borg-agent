@@ -43,9 +43,13 @@ function installLaunch(workspace?: string): void {
     if (workspace !== undefined) {
       launchEnvironment.BORG_WORKSPACE = workspace;
     }
+    // Linux CI runs under Xvfb without a hardware WebGL context.
+    const graphicsArgs = process.platform === "linux"
+      ? ["--use-gl=angle", "--use-angle=swiftshader"]
+      : [];
     application = await electron.launch({
       executablePath: electronPath,
-      args: [desktopApp, `--user-data-dir=${profileDirectory}`],
+      args: [...graphicsArgs, desktopApp, `--user-data-dir=${profileDirectory}`],
       env: launchEnvironment,
     });
     page = await application.firstWindow();

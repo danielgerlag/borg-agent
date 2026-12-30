@@ -84,7 +84,7 @@ command borg.remote.destroy timeout=120000 input=e0e08070ffb35921 output=2f462a6
 command borg.remote.getRun timeout=- input=ddf248a680ae0e22 output=6bbe1bae5d9a1579
 command borg.remote.listWorkers timeout=- input=b989db56556fc123 output=989d8a68f2a08582
 command borg.remote.provision timeout=120000 input=c37efd78bb70b357 output=c404e419599f29a9
-command borg.remote.submitRun timeout=60000 input=eca7cfe4867e27ec output=8ac3d0d22511617f
+command borg.remote.submitRun timeout=60000 input=cba0647161709dc8 output=8ac3d0d22511617f
 command borg.search.brave.connect timeout=- input=b989db56556fc123 output=aee9eb810fac8eea
 command borg.search.brave.disconnect timeout=- input=b989db56556fc123 output=aee9eb810fac8eea
 command borg.search.brave.getStatus timeout=- input=b989db56556fc123 output=aee9eb810fac8eea
@@ -113,7 +113,7 @@ event borg.graphs.instance.failed payload=af13192041e603e9
 event borg.graphs.instance.started payload=040e45b7afcb9863
 event borg.graphs.instance.updated payload=040e45b7afcb9863
 event borg.graphs.step.completed payload=4014396a6074c18b
-event borg.mcp.appDiscovered payload=1f8b84498b247bc0
+event borg.mcp.appDiscovered payload=fbf6f46acad946a4
 event borg.mcpApps.toolResponded payload=7da3c8d0c1aca447
 schema a2aConfigSchema beece7bfa0f9d960
 schema a2aStatusSchema 840b2f56c92910da
@@ -220,7 +220,7 @@ schema m365ChannelStatusSchema b05f70f99ef80779
 schema mcpAppCspSchema a7fd74e217c71b48
 schema mcpAppPermissionsSchema 7d025d124958d7ad
 schema mcpAppRequestIdSchema 5705850f96c4198a
-schema mcpAppSnapshotSchema b7242b1ff1a390a0
+schema mcpAppSnapshotSchema 456386c12bf9b95c
 schema mcpAppToolArgumentsSchema 76d0081d404a68a8
 schema mcpAppToolResponseSchema e64e89b5b0d2b652
 schema mcpAppToolSchema 1cf6bfbdfd4910c9
@@ -248,9 +248,9 @@ schema promptScanActionSchema 3e286171050bfea1
 schema promptScanFindingSchema 489eba4436e2cbea
 schema promptScanStageSchema 8f8576ce6ff6bfb9
 schema provenanceSeedSchema 04805cf002ff97c2
-schema providerEgressSchema f39646c2dd831cfa
+schema providerEgressSchema d6b41d6eb3272aca
 schema releasedModelCompletionSchema 47252a96a1a85ecb
-schema remoteRunSpecSchema dbcf20724632af63
+schema remoteRunSpecSchema 81cd4dcacb1985c6
 schema remoteRunStatusDocumentSchema 6bbe1bae5d9a1579
 schema remoteRunStatusSchema 3b0cf5eb0bf909e0
 schema remoteRuntimeIdSchema 948b682362c0f5d3
