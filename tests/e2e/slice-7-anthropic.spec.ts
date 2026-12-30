@@ -1,3 +1,4 @@
+import { desktopApp, electronPath } from "./desktop";
 import {
   createServer,
   type IncomingMessage,
@@ -21,12 +22,6 @@ import {
   openPersonaEditor,
   selectControlOption,
 } from "./setup";
-
-const projectRoot = path.resolve(__dirname, "../..");
-const desktopApp = path.join(projectRoot, "apps/desktop");
-const electronPath = require(
-  require.resolve("electron", { paths: [desktopApp] }),
-) as string;
 
 const ECHO_TOOL_USE_ID = "call_e2e_echo";
 

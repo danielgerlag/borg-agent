@@ -1098,6 +1098,7 @@ export default definePlugin({
               throw new AggregateError(
                 [error, cleanupError],
                 `Failed to start and roll back child session ${childSessionId}`,
+                { cause: cleanupError },
               );
             }
             throw error;

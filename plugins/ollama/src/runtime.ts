@@ -254,7 +254,9 @@ export function classifyOllamaStatus(status: number): string {
   return SAFE_OLLAMA_ERRORS.rejected;
 }
 
-export function ollamaErrorFromUnknown(error: unknown): Error {
+export function ollamaErrorFromUnknown(error: unknown, timedOut = false): Error {
+  // Provider errors may contain credentials. Never retain the raw transport error.
+  if (timedOut) return new Error(SAFE_OLLAMA_ERRORS.timeout);
   if (isAbortError(error)) {
     return new Error(SAFE_OLLAMA_ERRORS.cancelled);
   }
@@ -363,10 +365,7 @@ export class OllamaProvider implements LlmProviderContribution {
         onUsage,
       );
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_OLLAMA_ERRORS.timeout);
-      }
-      throw ollamaErrorFromUnknown(error);
+      throw ollamaErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 
@@ -397,10 +396,7 @@ export class OllamaProvider implements LlmProviderContribution {
       });
       return { response, timeout, combined };
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_OLLAMA_ERRORS.timeout);
-      }
-      throw ollamaErrorFromUnknown(error);
+      throw ollamaErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 }

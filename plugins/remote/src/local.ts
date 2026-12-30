@@ -198,6 +198,7 @@ async function submitLocal(
   } catch (error) {
     throw new Error(
       `Failed to start borg-runtime: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   child.unref();

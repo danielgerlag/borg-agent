@@ -1,3 +1,4 @@
+import { desktopApp, electronPath } from "./desktop";
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -12,12 +13,7 @@ import {
 } from "@playwright/test";
 import { completeSetup, selectControlOption } from "./setup";
 
-const projectRoot = path.resolve(__dirname, "../..");
-const desktopApp = path.join(projectRoot, "apps/desktop");
 const publishedRoot = process.env.EXT_APPS_PUBLISHED;
-const electronPath = require(
-  require.resolve("electron", { paths: [desktopApp] }),
-) as string;
 
 const SERVERS = [
   {

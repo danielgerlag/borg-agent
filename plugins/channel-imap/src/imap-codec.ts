@@ -256,7 +256,8 @@ export class ImapCodec {
   }
 
   #startLoop(): void {
-    this.#loop ??= this.#readLoop().catch((error: unknown) => {
+    if (this.#loop) return;
+    this.#loop = this.#readLoop().catch((error: unknown) => {
       this.#closed = true;
       this.#failWaiters(
         error instanceof Error ? error : new ImapError("IMAP connection closed"),

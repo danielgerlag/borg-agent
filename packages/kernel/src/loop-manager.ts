@@ -288,11 +288,11 @@ export class LoopManager {
     };
     const now = new Date().toISOString();
     const controller = new AbortController();
-    let run: LoopRun;
+    const runId = randomUUID();
     const onOwnerAbort = (): void => {
-      this.cancel(run.snapshot.id, ownerPluginId);
+      this.cancel(runId, ownerPluginId);
     };
-    run = {
+    const run: LoopRun = {
       controller,
       ownerPluginId,
       toolInvocationAllowed,
@@ -301,7 +301,7 @@ export class LoopManager {
       ownsExecution: input.security.kind === "root",
       pauseRequested: false,
       snapshot: Object.freeze(loopRunSnapshotSchema.parse({
-        id: randomUUID(),
+        id: runId,
         status: "running",
         prompt: input.prompt,
         personaId: input.personaId,

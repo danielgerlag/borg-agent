@@ -257,7 +257,9 @@ export function classifyOpenRouterStatus(status: number): string {
   return SAFE_OPENROUTER_ERRORS.rejected;
 }
 
-export function openrouterErrorFromUnknown(error: unknown): Error {
+export function openrouterErrorFromUnknown(error: unknown, timedOut = false): Error {
+  // Provider errors may contain credentials. Never retain the raw transport error.
+  if (timedOut) return new Error(SAFE_OPENROUTER_ERRORS.timeout);
   if (isAbortError(error)) {
     return new Error(SAFE_OPENROUTER_ERRORS.cancelled);
   }
@@ -369,10 +371,7 @@ export class OpenRouterProvider implements LlmProviderContribution {
         SAFE_OPENROUTER_ERRORS,
       );
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_OPENROUTER_ERRORS.timeout);
-      }
-      throw openrouterErrorFromUnknown(error);
+      throw openrouterErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 
@@ -415,10 +414,7 @@ export class OpenRouterProvider implements LlmProviderContribution {
       });
       return { response, timeout, combined };
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_OPENROUTER_ERRORS.timeout);
-      }
-      throw openrouterErrorFromUnknown(error);
+      throw openrouterErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 }

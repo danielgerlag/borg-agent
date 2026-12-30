@@ -1020,6 +1020,7 @@ export const mcpServerIdSchema = z
   .refine(
     (value) =>
       value.trim() === value &&
+      // eslint-disable-next-line no-control-regex -- MCP identifiers exclude C0 and DEL.
       !/[\u0000-\u001f\u007f]/.test(value),
     "MCP server ID contains invalid characters",
   );

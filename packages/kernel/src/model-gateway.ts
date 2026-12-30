@@ -608,7 +608,7 @@ export class ModelGateway {
       ),
     );
     ensureExecutionOpen(initialSecurity);
-    let existing = await this.dependencies.journal.load(
+    const existing = await this.dependencies.journal.load(
       request.executionId,
       request.operationKey,
     );
@@ -892,7 +892,6 @@ export class ModelGateway {
     const heldTokens: string[] = [];
     let heldBytes = 0;
     let latestPartialUsage: ModelUsage | undefined;
-    let resultCandidate: ModelCompletionResult;
     const providerSignal = registration.ownerSignal
       ? AbortSignal.any([signal, registration.ownerSignal])
       : signal;
@@ -933,7 +932,7 @@ export class ModelGateway {
     const trackedProviderOperation = registration.trackOperation
       ? registration.trackOperation(providerOperation)
       : providerOperation;
-    resultCandidate = await trackedProviderOperation.then(
+    const resultCandidate = await trackedProviderOperation.then(
       (result) => result,
       async (error: unknown) => {
         if (permitState.value === "dispatched") {

@@ -116,7 +116,7 @@ describe("Copilot oauth fallback", () => {
 
 describe("CopilotProvider", () => {
   it("exchanges a session token, caches with 60s skew, and sets Copilot headers", async () => {
-    let now = 1_700_000_000_000;
+    const now = 1_700_000_000_000;
     const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const target = String(url);
       if (target === COPILOT_SESSION_TOKEN_URL) {

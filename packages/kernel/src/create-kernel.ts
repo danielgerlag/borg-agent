@@ -273,21 +273,19 @@ export function createKernel(options: CreateKernelOptions): Kernel {
   });
   const memory = new MemoryFacade();
   const prompts = new PromptAssembler(profiles, memory, skills);
-  let installedPlugins: PluginManager | undefined;
   const loops = new LoopManager(
     models,
     executions,
     tools,
     {
       canInvokeTools: (pluginId) => pluginId === "kernel.loop" ||
-        installedPlugins?.hasPermission(pluginId, "tools.invoke") === true,
+        plugins.hasPermission(pluginId, "tools.invoke"),
       profiles,
       prompts,
       workspaces,
       strategies: modules?.strategies,
     },
   );
-  modules?.connect?.(loops, models);
   const plugins = new PluginManager(bus, KERNEL_API_VERSION, {
     defaultDisabled,
     config,
@@ -326,7 +324,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
       return directory;
     },
   });
-  installedPlugins = plugins;
+  modules?.connect?.(loops, models);
 
   let pluginEnablementRegistration: Disposable | undefined;
   let state: KernelState = "idle";

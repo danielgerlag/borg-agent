@@ -163,6 +163,7 @@ function auditText(value: unknown): string {
   if (typeof value !== "string") {
     return "";
   }
+  // eslint-disable-next-line no-control-regex -- strip C0 controls from audit output.
   return boundUtf8(value.replace(/[\0-\u001F]/g, ""), MAX_HOST_LENGTH);
 }
 
@@ -396,74 +397,73 @@ class BrokeredTlsSocket implements PluginTlsSocket, OwnedTls {
     this.closed = new Promise<void>((resolve) => {
       this.#resolveClosed = resolve;
     });
-    const self = this;
     this.readable = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        if (self.#finished) {
+      pull: async (controller) => {
+        if (this.#finished) {
           controller.close();
           return;
         }
         try {
-          const result = await self.#reader.read();
-          if (self.#finished) {
+          const result = await this.#reader.read();
+          if (this.#finished) {
             controller.close();
             return;
           }
           if (result.done) {
             controller.close();
-            self.#finish("closed");
+            this.#finish("closed");
             return;
           }
           controller.enqueue(result.value);
         } catch (error) {
-          if (self.#finished) {
+          if (this.#finished) {
             controller.close();
             return;
           }
-          self.#failure = "socket-error";
+          this.#failure = "socket-error";
           controller.error(
             new TlsError("failed", "TLS socket failed", { cause: error }),
           );
-          self.#finish("failed");
+          this.#finish("failed");
         }
       },
-      cancel() {
-        return self.#reader.cancel().then(
+      cancel: () => {
+        return this.#reader.cancel().then(
           () => undefined,
           () => undefined,
         );
       },
     });
     this.writable = new WritableStream<Uint8Array>({
-      async write(chunk) {
-        if (self.#finished) {
+      write: async (chunk) => {
+        if (this.#finished) {
           throw new TlsError("closed", "TLS socket is closed");
         }
         try {
-          await self.#writer.write(chunk);
+          await this.#writer.write(chunk);
         } catch (error) {
-          if (self.#finished) {
+          if (this.#finished) {
             throw new TlsError("closed", "TLS socket is closed", {
               cause: error,
             });
           }
-          self.#failure = "socket-error";
-          self.#finish("failed");
+          this.#failure = "socket-error";
+          this.#finish("failed");
           throw new TlsError("failed", "TLS write failed", { cause: error });
         }
       },
-      async close() {
-        if (self.#finished) {
+      close: async () => {
+        if (this.#finished) {
           return;
         }
         try {
-          await self.#writer.close();
+          await this.#writer.close();
         } catch {
           return;
         }
       },
-      abort(reason) {
-        return self.#writer.abort(reason).then(
+      abort: (reason) => {
+        return this.#writer.abort(reason).then(
           () => undefined,
           () => undefined,
         );

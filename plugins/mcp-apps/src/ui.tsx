@@ -346,7 +346,7 @@ export default defineUiPlugin<Component>({
               data-ready={ready() ? "true" : "false"}
             >
               <iframe
-                ref={frame}
+                ref={(element) => { frame = element; }}
                 class="block h-[22rem] w-full border-0"
                 sandbox="allow-scripts"
                 referrerpolicy="no-referrer"

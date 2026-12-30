@@ -307,7 +307,9 @@ export function classifyOpenAIStatus(status: number): string {
   return SAFE_OPENAI_ERRORS.rejected;
 }
 
-export function openaiErrorFromUnknown(error: unknown): Error {
+export function openaiErrorFromUnknown(error: unknown, timedOut = false): Error {
+  // Provider errors may contain credentials. Never retain the raw transport error.
+  if (timedOut) return new Error(SAFE_OPENAI_ERRORS.timeout);
   if (isAbortError(error)) {
     return new Error(SAFE_OPENAI_ERRORS.cancelled);
   }
@@ -406,10 +408,7 @@ export class OpenAIProvider implements LlmProviderContribution {
         onUsage,
       );
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_OPENAI_ERRORS.timeout);
-      }
-      throw openaiErrorFromUnknown(error);
+      throw openaiErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 
@@ -452,10 +451,7 @@ export class OpenAIProvider implements LlmProviderContribution {
       });
       return { response, timeout, combined };
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_OPENAI_ERRORS.timeout);
-      }
-      throw openaiErrorFromUnknown(error);
+      throw openaiErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 }

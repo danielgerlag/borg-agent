@@ -1,15 +1,10 @@
+import { desktopApp, electronPath } from "./desktop";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { completeSetup } from "./setup";
-
-const projectRoot = path.resolve(__dirname, "../..");
-const desktopApp = path.join(projectRoot, "apps/desktop");
-const electronPath = require(
-  require.resolve("electron", { paths: [desktopApp] }),
-) as string;
 
 let application: ElectronApplication;
 let page: Page;

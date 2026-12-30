@@ -1569,8 +1569,7 @@ export class GraphEngine {
     }
     const executionController = new AbortController();
     this.#executionControllers.set(instanceId, executionController);
-    let disposable!: Disposable;
-    disposable = this.context.capability("borg.runtime", "^1").spawn(async (runtimeSignal) => {
+    const disposable: Disposable = this.context.capability("borg.runtime", "^1").spawn(async (runtimeSignal) => {
       const signal = AbortSignal.any([
         runtimeSignal,
         executionController.signal,
@@ -1622,8 +1621,7 @@ export class GraphEngine {
     if (this.#announcementTasks.has(instanceId)) {
       return;
     }
-    let disposable: Disposable;
-    disposable = this.context.capability("borg.runtime", "^1").spawn(async (signal) => {
+    const disposable: Disposable = this.context.capability("borg.runtime", "^1").spawn(async (signal) => {
       try {
         await this.#waitForAnnouncementRetry(signal, 0);
         let attempts = 0;
@@ -2203,14 +2201,13 @@ export class GraphEngine {
 
     return new Promise<LoopRunSnapshot>((resolve, reject) => {
       let settled = false;
-      let subscription: Disposable | undefined;
       const finish = (error?: Error, snapshot?: LoopRunSnapshot): void => {
         if (settled) {
           return;
         }
         settled = true;
         signal.removeEventListener("abort", onAbort);
-        void subscription?.dispose();
+        void subscription.dispose();
         if (error) {
           reject(error);
         } else {
@@ -2227,7 +2224,8 @@ export class GraphEngine {
         this.context.loops.cancel(runId);
         finish(abortReason(signal));
       };
-      subscription = this.context.loops.subscribe(runId, check);
+      // A host can replay events synchronously while installing the subscription.
+      const subscription = this.context.loops.subscribe(runId, () => queueMicrotask(check));
       signal.addEventListener("abort", onAbort, { once: true });
       if (signal.aborted) {
         onAbort();

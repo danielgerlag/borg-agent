@@ -322,7 +322,9 @@ export function classifyAnthropicStatus(status: number): string {
   return SAFE_ANTHROPIC_ERRORS.rejected;
 }
 
-export function anthropicErrorFromUnknown(error: unknown): Error {
+export function anthropicErrorFromUnknown(error: unknown, timedOut = false): Error {
+  // Provider errors may contain credentials. Never retain the raw transport error.
+  if (timedOut) return new Error(SAFE_ANTHROPIC_ERRORS.timeout);
   if (isAbortError(error)) {
     return new Error(SAFE_ANTHROPIC_ERRORS.cancelled);
   }
@@ -429,10 +431,7 @@ export class AnthropicProvider implements LlmProviderContribution {
         onUsage,
       );
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_ANTHROPIC_ERRORS.timeout);
-      }
-      throw anthropicErrorFromUnknown(error);
+      throw anthropicErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 
@@ -476,10 +475,7 @@ export class AnthropicProvider implements LlmProviderContribution {
       });
       return { response, timeout, combined };
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) {
-        throw new Error(SAFE_ANTHROPIC_ERRORS.timeout);
-      }
-      throw anthropicErrorFromUnknown(error);
+      throw anthropicErrorFromUnknown(error, timeout.aborted && !signal.aborted);
     }
   }
 
