@@ -1193,7 +1193,7 @@ export const personaSchema = z
     mcpServers: z.array(mcpServerConfigSchema).max(64).default([]),
     loopStrategy: strategyIdSchema.default("react"),
     toolExecutionMode: z
-      .enum(["sequential-partial", "sequential-full", "parallel"])
+      .literal("sequential-partial")
       .default("sequential-partial"),
     skillIds: z.array(z.string().min(1)).default([]),
     contextMapStrategy: z

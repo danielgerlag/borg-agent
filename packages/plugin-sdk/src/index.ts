@@ -160,7 +160,7 @@ export interface AgentProfile {
   readonly allowedTools: readonly string[];
   readonly skillIds: readonly string[];
   readonly loopStrategy: string;
-  readonly toolExecutionMode?: string;
+  readonly toolExecutionMode?: "sequential-partial";
   readonly archived?: boolean;
 }
 

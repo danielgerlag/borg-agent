@@ -625,7 +625,7 @@ interface Persona {
   allowedTools: string[];        // exact IDs/globs, "*" means all
   mcpServers: McpServerConfig[];
   loopStrategy: string; // host or plugin strategy id
-  toolExecutionMode: "sequential-partial" | "sequential-full" | "parallel";
+  toolExecutionMode: "sequential-partial";
   skillIds: string[];
   contextMapStrategy?: "general" | "code" | "advanced";
   avatar?: string;               // emoji or short mark

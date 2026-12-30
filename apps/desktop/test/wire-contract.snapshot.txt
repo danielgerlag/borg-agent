@@ -246,7 +246,7 @@ schema openaiStatusSchema 5a3db377ed1e308e
 schema openrouterStatusSchema 5a3db377ed1e308e
 schema pendingInteractionSchema ca741f471b214cd0
 schema personaIdSchema 895ffc985db4dcfc
-schema personaSchema a1a7017c02ffab19
+schema personaSchema c815bd38f913f952
 schema promptScanActionSchema 3e286171050bfea1
 schema promptScanFindingSchema 489eba4436e2cbea
 schema promptScanStageSchema 8f8576ce6ff6bfb9

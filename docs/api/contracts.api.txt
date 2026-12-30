@@ -1478,11 +1478,7 @@ export declare const personaSchema: z.ZodObject<{
         headerSecretRefs: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
     }, z.core.$strict>], "transport">>>;
     loopStrategy: z.ZodDefault<z.ZodString>;
-    toolExecutionMode: z.ZodDefault<z.ZodEnum<{
-        parallel: "parallel";
-        "sequential-full": "sequential-full";
-        "sequential-partial": "sequential-partial";
-    }>>;
+    toolExecutionMode: z.ZodDefault<z.ZodLiteral<"sequential-partial">>;
     skillIds: z.ZodDefault<z.ZodArray<z.ZodString>>;
     contextMapStrategy: z.ZodOptional<z.ZodEnum<{
         advanced: "advanced";
