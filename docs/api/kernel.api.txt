@@ -420,6 +420,9 @@ import type { PromptAssembler } from "./prompt-assembler";
 import { ToolService } from "./tool-service";
 import type { WorkspaceService } from "./workspace-service";
 export interface LoopManagerOptions {
+    /** Maximum wait for owned execution cleanup and terminal event deliveries. */
+    readonly drainTimeoutMs?: number;
+    readonly logError?: (message: string, error: unknown) => void;
     readonly canInvokeTools?: (pluginId: string) => boolean;
     readonly profiles?: AgentProfiles | undefined;
     readonly prompts?: PromptAssembler;
@@ -443,7 +446,7 @@ export declare class LoopManager {
     pause(runId: string, requesterPluginId?: string): boolean;
     resume(runId: string, requesterPluginId?: string): boolean;
     cancelOwned(pluginId: string): Promise<void>;
-    shutdown(): void;
+    shutdown(): Promise<void>;
     subscribe(subscriber: (snapshot: LoopRunSnapshot) => void | Promise<void>): Disposable;
     subscribeRun(runId: string, requesterPluginId: string, subscriber: (event: LoopEvent) => void | Promise<void>): Disposable;
     /** Apply a host projection, including late usage for terminal runs. */

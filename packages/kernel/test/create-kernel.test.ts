@@ -517,6 +517,53 @@ describe("createKernel", () => {
     await expect(resumed.summary()).rejects.toThrow();
     await expect(restored.auditStoredContexts()).rejects.toThrow();
   });
+  it("keeps persistence available through a late bind, repeated stop and restart", async () => {
+    dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-kernel-"));
+    const store = new MemoryConfigStore();
+    const write = vi.spyOn(store, "applyStoreTransaction");
+    const options = {
+      plugins: [memoryConfigSource(store), memorySecretSource()],
+      host: { dataDirectory },
+      resolveSecretStore: async () => "test.secrets",
+    };
+    kernel = createKernel(options);
+    await kernel.start();
+    const executions = kernel.loops.executions;
+    const bind = executions.bind.bind(executions);
+    const close = vi.spyOn(executions, "close");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(executions, "bind").mockImplementationOnce(async (...args) => {
+      await gate;
+      return bind(...args);
+    });
+    const run = await kernel.loops.start({
+      prompt: "cancel before setup",
+      security: {
+        kind: "root",
+        subject: { kind: "kernel-test", id: "shutdown" },
+        classification: "internal",
+        provenance: { kind: "plugin", id: "borg.kernel.create-kernel-test" },
+        operationPrefix: "create-kernel/shutdown",
+      },
+    });
+    const stopped = Promise.all([kernel.stop(), kernel.stop()]);
+    await vi.waitFor(() => expect(kernel?.loops.get(run.id)?.status).toBe("cancelled"));
+    expect(kernel.plugins.isActive("test.config")).toBe(true);
+    release();
+    await stopped;
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(kernel.plugins.isActive("test.config")).toBe(false);
+    const writes = write.mock.calls.length;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(write).toHaveBeenCalledTimes(writes);
+
+    kernel = createKernel(options);
+    await kernel.start();
+    const result = await kernel.loops.executions.summary("kernel.loop", close.mock.calls[0]![1]);
+    expect(result.lifecycle).toMatchObject({ state: "closed", outcome: "cancelled" });
+    expect(kernel.loops.list()).toHaveLength(0);
+  });
 
   it("rejects a second start() while the kernel is started", async () => {
     dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-kernel-"));
@@ -624,9 +671,9 @@ describe("createKernel", () => {
       .spyOn(ProcessSupervisor.prototype, "shutdown")
       .mockRejectedValueOnce(processFailure);
     const steps = [
-      deactivateAll,
       vi.spyOn(SchedulerCore.prototype, "shutdown"),
       vi.spyOn(LoopManager.prototype, "shutdown"),
+      deactivateAll,
       vi.spyOn(InteractionService.prototype, "cancelAll"),
       processShutdown,
       vi.spyOn(CommunicationService.prototype, "shutdown"),

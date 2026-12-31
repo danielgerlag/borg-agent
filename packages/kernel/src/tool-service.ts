@@ -394,18 +394,10 @@ function providerPrepare(
   return undefined;
 }
 
-function closeCatalog(catalog: PreparedToolCatalog): void {
-  const closer = catalog.close ?? catalog.dispose;
-  if (typeof closer !== "function") {
-    return;
-  }
+async function closeCatalog(catalog: PreparedToolCatalog): Promise<void> {
   try {
-    const result = closer.call(catalog);
-    if (result && typeof result.then === "function") {
-      void result.catch((error: unknown) =>
-        console.error("[kernel] tool catalog close failed", error),
-      );
-    }
+    const closer = catalog.close ?? catalog.dispose;
+    if (typeof closer === "function") await closer.call(catalog);
   } catch (error) {
     console.error("[kernel] tool catalog close failed", error);
   }
@@ -584,7 +576,7 @@ export class ToolService {
     return {
       dispose: () => {
         if (this.#runPolicies.get(runId) === policy) {
-          this.#disposePolicy(runId, policy);
+          return this.#disposePolicy(runId, policy);
         }
       },
     };
@@ -1132,13 +1124,17 @@ export class ToolService {
       try {
         const catalog = await prepare(scope);
         if (this.#runPolicies.get(runId) !== policy || signal.aborted) {
-          this.#closeLease(catalog);
+          await this.#closeLease(catalog);
           signal.throwIfAborted();
           throw new Error(`Tool policy for run ${runId} was released`);
         }
         if (registration.controller.signal.aborted) {
-          this.#closeLease(catalog);
+          await this.#closeLease(catalog);
           continue;
+        }
+        if (typeof catalog.execute !== "function") {
+          await this.#closeLease(catalog);
+          throw new Error(`Tool catalog from ${registration.provider.id} is invalid`);
         }
         this.#acceptCatalog(policy, registration, catalog);
         policy.catalogs.push({
@@ -1181,12 +1177,6 @@ export class ToolService {
     const definitions = Array.isArray(catalog.definitions)
       ? catalog.definitions
       : [];
-    if (typeof catalog.execute !== "function") {
-      this.#closeLease(catalog);
-      throw new Error(
-        `Tool catalog from ${registration.provider.id} is invalid`,
-      );
-    }
     for (const candidate of definitions) {
       try {
         if (
@@ -1267,7 +1257,7 @@ export class ToolService {
       const remaining: CatalogLease[] = [];
       for (const lease of policy.catalogs) {
         if (lease.providerId === registration.provider.id) {
-          this.#closeLease(lease.catalog);
+          void this.#closeLease(lease.catalog);
         } else {
           remaining.push(lease);
         }
@@ -1276,24 +1266,22 @@ export class ToolService {
     }
   }
 
-  #disposePolicy(runId: string, policy: RunToolPolicy): void {
+  async #disposePolicy(runId: string, policy: RunToolPolicy): Promise<void> {
     this.#runPolicies.delete(runId);
     policy.controller.abort(
       new Error(`Tool policy for run ${runId} was released`),
     );
-    for (const lease of policy.catalogs) {
-      this.#closeLease(lease.catalog);
-    }
+    const closing = policy.catalogs.map(({ catalog }) => this.#closeLease(catalog));
     policy.catalogs.length = 0;
     policy.dynamicTools.clear();
-    void policy.classificationRun?.dispose();
+    await Promise.all([...closing, policy.classificationRun?.dispose()]);
   }
 
-  #closeLease(catalog: PreparedToolCatalog): void {
+  async #closeLease(catalog: PreparedToolCatalog): Promise<void> {
     if (this.#closedCatalogs.has(catalog)) {
       return;
     }
     this.#closedCatalogs.add(catalog);
-    closeCatalog(catalog);
+    await closeCatalog(catalog);
   }
 }
