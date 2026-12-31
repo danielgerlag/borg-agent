@@ -8,6 +8,7 @@ import { CostLedger } from "../../../plugins/usage/src/cost-ledger";
 import { executionIdSchema } from "../src/execution-security";
 import {
   DurableModelCallJournal,
+  discardModelResults,
   IndeterminateModelCallError,
   ModelGateway,
   type ModelGatewayExecutionPort,
@@ -1454,6 +1455,20 @@ describe("ModelGateway output release", () => {
 });
 
 describe("ModelGateway durable call recovery", () => {
+  it("rejects a discarded operation even if the gateway receives a stale open summary", async () => {
+    const backend = new MemoryConfigStore();
+    const first = createHarness({ backend });
+    const provider = vi.fn(successfulProvider("saved content"));
+    registerProvider(first.gateway, provider);
+    await first.gateway.complete(PRINCIPAL, modelRequest(), new AbortController().signal);
+    await discardModelResults(first.journal.store, EXECUTION_ID);
+    const restarted = createHarness({ backend });
+    registerProvider(restarted.gateway, provider);
+    await expect(restarted.gateway.complete(PRINCIPAL, modelRequest(), new AbortController().signal))
+      .rejects.toThrow(/discarded/);
+    expect(provider).toHaveBeenCalledOnce();
+  });
+
   it("replays a released result without a second provider call", async () => {
     const backend = new MemoryConfigStore();
     const costs = new CostLedger();

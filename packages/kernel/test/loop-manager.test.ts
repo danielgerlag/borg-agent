@@ -65,6 +65,12 @@ function registerModelProvider(
   return models.registerProvider(ownerPluginId, provider);
 }
 
+function deferred() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  return { wait, release };
+}
+
 function createLoopRuntime(
   canInvokeTools?: (pluginId: string) => boolean,
 ) {
@@ -527,6 +533,90 @@ describe("LoopManager", () => {
     await expect(runtime.tools.prepareRun(run.id)).rejects.toThrow(
       /unavailable/,
     );
+  });
+
+  it("waits for a deferred bind and observes a rejected close exactly once", async () => {
+    const runtime = createSecurityRuntime();
+    const bind = deferred();
+    const executions = new DelayedExecutionSecurityService(runtime.store, bind.wait);
+    const failure = new Error("durable close failed");
+    const close = vi.spyOn(executions, "close").mockRejectedValue(failure);
+    const logError = vi.fn();
+    const loops = new LoopManager(runtime.models, executions, runtime.tools, { logError });
+    const run = await loops.start(loopStartInput("delayed-close", { prompt: "hello" }));
+    const drained = vi.fn();
+    const cancellation = loops.cancelOwned("kernel.loop").then(drained);
+    expect(loops.get(run.id)?.status).toBe("cancelled");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(drained).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    bind.release();
+    await cancellation;
+    await Promise.all([loops.shutdown(), loops.shutdown()]);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining(run.id + " execution close"), failure);
+    await expect(loops.start(loopStartInput("again", { prompt: "hello" }))).rejects.toThrow(/shutting down/);
+  });
+
+  it("awaits catalog disposal and observes policy rejection after a failed completion close", async () => {
+    const { models, executions, tools } = createSecurityRuntime();
+    const logError = vi.fn();
+    const loops = new LoopManager(models, executions, tools, { logError });
+    const close = vi.spyOn(executions, "close").mockRejectedValue(new Error("close failed"));
+    const closing = deferred();
+    const finish = deferred();
+    const closeCatalog = vi.fn(async () => { closing.release(); await finish.wait; });
+    tools.registerProvider("test.tools", {
+      id: "test.tools",
+      prepare: async () => ({ definitions: [], execute: async () => ({}), close: closeCatalog }),
+    });
+    const register = tools.registerRunPolicy.bind(tools);
+    vi.spyOn(tools, "registerRunPolicy").mockImplementation((...args) => {
+      const policy = register(...args);
+      return { dispose: async () => { await policy.dispose(); throw new Error("disposal failed"); } };
+    });
+    registerModelProvider(models, "test.model", {
+      id: "test.model", models: ["test"], egress: TEST_PROVIDER_EGRESS,
+      async complete(_request, permit) {
+        await permit.commit();
+        return { content: "done", usage: { inputTokens: 1, outputTokens: 1 } };
+      },
+    });
+    const run = await loops.start(loopStartInput("failed-close", { prompt: "hello" }));
+    await closing.wait;
+    expect(loops.get(run.id)?.status).toBe("failed");
+    const drained = vi.fn();
+    const shutdown = loops.shutdown().then(drained);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(drained).not.toHaveBeenCalled();
+    finish.release();
+    await shutdown;
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(closeCatalog).toHaveBeenCalledTimes(1);
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining("tool policy disposal"), expect.any(Error));
+  });
+
+  it("bounds shutdown for a stalled provider and fences late execution closes", async () => {
+    const { models, executions, tools } = createSecurityRuntime();
+    const logError = vi.fn();
+    const loops = new LoopManager(models, executions, tools, { drainTimeoutMs: 20, logError });
+    const close = vi.spyOn(executions, "close");
+    const entered = deferred();
+    const finish = deferred();
+    vi.spyOn(models, "complete").mockImplementation(async () => {
+      entered.release();
+      await finish.wait;
+      throw new Error("late provider failure");
+    });
+    const run = await loops.start(loopStartInput("stalled", { prompt: "hello" }));
+    await entered.wait;
+    await expect(loops.shutdown()).rejects.toThrow(/drain exceeded/);
+    expect(loops.get(run.id)?.status).toBe("cancelled");
+    finish.release();
+    await vi.waitFor(() => expect(logError).toHaveBeenCalledWith(
+      expect.stringContaining(run.id + " execution close"), expect.any(Error),
+    ));
+    expect(close).not.toHaveBeenCalled();
   });
 
   it("drains terminal event subscribers when cancelling owned runs", async () => {

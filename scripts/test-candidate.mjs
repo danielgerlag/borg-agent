@@ -29,6 +29,12 @@ try {
     }
   }
   execFileSync("npm", ["test"], { cwd, stdio: "inherit" });
+  if (process.argv.includes("--minimum-runtime")) {
+    const runtime = process.env.BORG_MIN_NODE;
+    if (!runtime) throw new Error("Set BORG_MIN_NODE to the minimum supported Node executable");
+    execFileSync(runtime, ["--version"], { stdio: "inherit" });
+    execFileSync(runtime, ["dist/main.js"], { cwd, stdio: "inherit" });
+  }
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

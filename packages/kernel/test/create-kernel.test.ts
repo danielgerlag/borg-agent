@@ -7,23 +7,23 @@ import {
   type BorgPluginManifest,
   type JsonValue,
   type StoreEntry,
+  type StorePage,
   type StoreTransactionOperation,
   z,
 } from "@borg-agent/plugin-sdk";
 import type { ConfigStoreProvider, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import a2aPlugin from "../../../plugins/a2a/src/main";
+import a2aManifest from "../../../plugins/a2a/borg.plugin.json";
 import {
   A2AService,
   CommunicationService,
   ProcessSupervisor,
   desktopModules,
-} from "../../host-services/src";
-import { NetworkService } from "../../host-services/src/network-service";
-import { OAuthService } from "../../host-services/src/oauth-service";
-import { SchedulerCore } from "../../host-services/src/scheduler-core";
-import { TlsService } from "../../host-services/src/tls-service";
-import { WebSocketService } from "../../host-services/src/websocket-service";
+} from "../../../distributions/desktop/host";
+import { NetworkService, OAuthService, SchedulerCore, TlsService, WebSocketService } from "../../host-services";
 import {
+  ExecutionSecurityService, PersistenceRegistry, StoreFacade,
   InteractionService,
   LoopManager,
   createKernel,
@@ -54,9 +54,12 @@ class MemoryConfigStore implements ConfigStoreProvider {
   async listStore(
     namespace: string,
     prefix: string,
+    page?: StorePage,
   ): Promise<readonly StoreEntry[]> {
     return [...(this.values.get(namespace) ?? new Map()).entries()]
-      .filter(([key]) => key.startsWith(prefix))
+      .filter(([key]) => key.startsWith(prefix) && (!page?.after || key > page.after))
+      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .slice(0, page?.limit)
       .map(([key, value]) => ({ key, value }));
   }
 
@@ -129,7 +132,7 @@ function sourceFor(definition: {
   };
 }
 
-function memoryConfigSource(): PluginSource {
+function memoryConfigSource(provider = new MemoryConfigStore()): PluginSource {
   return sourceFor({
     id: "test.config",
     version: "0.1.0",
@@ -137,7 +140,7 @@ function memoryConfigSource(): PluginSource {
     permissions: [],
     contributes: { kinds: ["configStore"] },
     activate(context) {
-      context.capability("borg.persistence", "^1").registerConfigStore(new MemoryConfigStore());
+      context.capability("borg.persistence", "^1").registerConfigStore(provider);
     },
   });
 }
@@ -167,6 +170,134 @@ describe("createKernel", () => {
       rmSync(dataDirectory, { recursive: true, force: true });
       dataDirectory = undefined;
     }
+  });
+
+  describe("desktop A2A listener ownership", () => {
+    function gate() {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => { resolve = done; });
+      return { promise, resolve };
+    }
+
+    function fixture(enabled: boolean, fail = false) {
+      dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-a2a-host-"));
+      const store = new MemoryConfigStore();
+      const owner = a2aPlugin.id;
+      store.configs.set(PLUGIN_ENABLEMENT_NAMESPACE, { [owner]: enabled });
+      store.configs.set(owner, { enabled: true, port: 8765 });
+      const apply = vi.spyOn(A2AService.prototype, "applyConfig").mockResolvedValue(undefined);
+      const close = vi.spyOn(A2AService.prototype, "close").mockResolvedValue(undefined);
+      kernel = createKernel({
+        plugins: [memoryConfigSource(store), memorySecretSource(), {
+          manifest: a2aManifest,
+          loadMain: async () => fail ? {
+            ...a2aPlugin,
+            activate() { throw new Error("activation failed"); },
+          } : a2aPlugin,
+        }],
+        modules: desktopModules,
+        host: { dataDirectory },
+        resolveSecretStore: async () => "test.secrets",
+      });
+      const watch = kernel.config.watch.bind(kernel.config);
+      const watchers = new Set<unknown>();
+      vi.spyOn(kernel.config, "watch").mockImplementation((id, listener) => {
+        const disposable = watch(id, listener);
+        if (id !== owner) return disposable;
+        watchers.add(listener);
+        return { dispose() {
+          watchers.delete(listener);
+          return disposable.dispose();
+        } };
+      });
+      return { app: kernel, owner, apply, close, watchers, store };
+    }
+
+    it.each([true, false])("starts with enabled=%s and applies current config once per activation", async (enabled) => {
+      const { app, owner, apply, close, watchers } = fixture(enabled);
+      await app.start();
+      expect(watchers.size).toBe(Number(enabled));
+      expect(apply).toHaveBeenCalledTimes(Number(enabled));
+      await app.plugins.setEnabled(owner, true);
+      expect(watchers.size).toBe(1);
+      expect(apply).toHaveBeenCalledExactlyOnceWith({ enabled: true, port: 8765 });
+      await app.config.update(owner, { port: 9012 });
+      expect(apply).toHaveBeenCalledTimes(2);
+      expect(apply).toHaveBeenLastCalledWith({ enabled: true, port: 9012 });
+      await app.plugins.setEnabled(owner, false);
+      expect(watchers.size).toBe(0);
+      expect(close).toHaveBeenCalledOnce();
+      await app.plugins.setEnabled(owner, true);
+      expect(watchers.size).toBe(1);
+      expect(apply).toHaveBeenCalledTimes(3);
+      expect(apply).toHaveBeenLastCalledWith({ enabled: true, port: 9012 });
+      expect(apply.mock.contexts[2]).not.toBe(apply.mock.contexts[0]);
+      await app.stop();
+      expect(watchers.size).toBe(0);
+      expect(close).toHaveBeenCalledTimes(2);
+    });
+
+    it("retires queued changes, drains an active update and awaits close before re-enabling", async () => {
+      const { app, owner, apply, close, watchers, store } = fixture(true);
+      await app.start();
+      const draining = gate();
+      const closing = gate();
+      apply.mockReturnValueOnce(draining.promise);
+      close.mockReturnValueOnce(closing.promise);
+      const first = app.config.update(owner, { port: 9013 });
+      await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
+      const queued = app.config.update(owner, { port: 9014 });
+      await vi.waitFor(() => expect(store.configs.get(owner)).toMatchObject({ port: 9014 }));
+      const disable = app.plugins.setEnabled(owner, false);
+      const enable = app.plugins.setEnabled(owner, true);
+      await vi.waitFor(() => expect(watchers.size).toBe(0));
+      expect(close).not.toHaveBeenCalled();
+      draining.resolve();
+      await Promise.all([first, queued]);
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(apply).toHaveBeenCalledTimes(2);
+      expect(watchers.size).toBe(0);
+      closing.resolve();
+      await Promise.all([disable, enable]);
+      expect(watchers.size).toBe(1);
+      expect(apply).toHaveBeenCalledTimes(3);
+      expect(apply).toHaveBeenLastCalledWith({ enabled: true, port: 9014 });
+      expect(close.mock.contexts[0]).toBe(apply.mock.contexts[1]);
+      expect(close.mock.contexts[0]).not.toBe(apply.mock.contexts[2]);
+    });
+
+    it("closes an uncommitted activation without starting the listener", async () => {
+      const { app, owner, apply, close, watchers } = fixture(false, true);
+      await app.start();
+      const closing = gate();
+      close.mockReturnValueOnce(closing.promise);
+      const finished = vi.fn();
+      const enabling = app.plugins.setEnabled(owner, true).catch(finished);
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(finished).not.toHaveBeenCalled();
+      closing.resolve();
+      await enabling;
+      expect(finished).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("activation failed") }));
+      expect(apply).not.toHaveBeenCalled();
+      expect(watchers.size).toBe(0);
+      await app.stop();
+      expect(close).toHaveBeenCalledOnce();
+    });
+
+    it("awaits listener closure during kernel shutdown", async () => {
+      const { app, close, watchers } = fixture(true);
+      await app.start();
+      const closing = gate();
+      close.mockReturnValueOnce(closing.promise);
+      const stopped = vi.fn();
+      const stopping = app.stop().then(stopped);
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(stopped).not.toHaveBeenCalled();
+      expect(watchers.size).toBe(0);
+      closing.resolve();
+      await stopping;
+      expect(stopped).toHaveBeenCalledOnce();
+    });
   });
 
   it("boots headless in plain Node, runs a tool call through the loop, and stops cleanly", async () => {
@@ -342,6 +473,94 @@ describe("createKernel", () => {
     await expect(kernel.stop()).resolves.toBeUndefined();
   });
 
+  it("boots without listing historical executions and validates referenced contexts lazily", async () => {
+    dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-history-"));
+    const db = new MemoryConfigStore();
+    const registry = new PersistenceRegistry();
+    registry.registerConfigStore("test.config", db);
+    const service = new ExecutionSecurityService(new StoreFacade(registry));
+    const ids = [];
+    for (let i = 0; i < 260; i++) {
+      const binding = await service.bind("test.runs", {
+        mode: "root", classification: "internal", subject: { kind: "run", id: String(i) },
+        provenance: { kind: "plugin", id: "test.runs" },
+      }, "detached");
+      ids.push(binding.id);
+      if (i < 258) await binding.close({ outcome: "completed", reason: "done" });
+    }
+    const list = vi.spyOn(db, "listStore");
+    const get = vi.spyOn(db, "getStore");
+    kernel = createKernel({
+      plugins: [memoryConfigSource(db), memorySecretSource()],
+      host: { dataDirectory },
+      resolveSecretStore: async () => "test.secrets",
+    });
+    await kernel.start();
+    const namespace = "kernel.execution-security";
+    expect(list.mock.calls.filter(([ns]) => ns === namespace)).toHaveLength(0);
+    expect(get.mock.calls.filter(([ns]) => ns === namespace)).toHaveLength(0);
+    const restored = kernel.loops.executions;
+    const resumed = await restored.bind("test.runs", { mode: "resume", executionId: ids[258] }, "detached");
+    expect((await resumed.summary()).lifecycle.state).toBe("open");
+    expect((await restored.snapshot("test.runs", ids[0])).lifecycle.state).toBe("closed");
+    await restored.auditStoredContexts();
+    expect(list.mock.calls.filter(([ns]) => ns === namespace)).toHaveLength(3);
+    const values = db.values.get(namespace)!;
+    const key = `contexts/${ids[258]}`;
+    values.set(key, values.get(`contexts/${ids[259]}`)!);
+    await expect(resumed.summary()).rejects.toThrow(/key mismatch/);
+    values.set(key, {});
+    await expect(resumed.summary()).rejects.toThrow();
+    await expect(restored.auditStoredContexts()).rejects.toThrow();
+  });
+  it("keeps persistence available through a late bind, repeated stop and restart", async () => {
+    dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-kernel-"));
+    const store = new MemoryConfigStore();
+    const write = vi.spyOn(store, "applyStoreTransaction");
+    const options = {
+      plugins: [memoryConfigSource(store), memorySecretSource()],
+      host: { dataDirectory },
+      resolveSecretStore: async () => "test.secrets",
+    };
+    kernel = createKernel(options);
+    await kernel.start();
+    const executions = kernel.loops.executions;
+    const bind = executions.bind.bind(executions);
+    const close = vi.spyOn(executions, "close");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(executions, "bind").mockImplementationOnce(async (...args) => {
+      await gate;
+      return bind(...args);
+    });
+    const run = await kernel.loops.start({
+      prompt: "cancel before setup",
+      security: {
+        kind: "root",
+        subject: { kind: "kernel-test", id: "shutdown" },
+        classification: "internal",
+        provenance: { kind: "plugin", id: "borg.kernel.create-kernel-test" },
+        operationPrefix: "create-kernel/shutdown",
+      },
+    });
+    const stopped = Promise.all([kernel.stop(), kernel.stop()]);
+    await vi.waitFor(() => expect(kernel?.loops.get(run.id)?.status).toBe("cancelled"));
+    expect(kernel.plugins.isActive("test.config")).toBe(true);
+    release();
+    await stopped;
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(kernel.plugins.isActive("test.config")).toBe(false);
+    const writes = write.mock.calls.length;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(write).toHaveBeenCalledTimes(writes);
+
+    kernel = createKernel(options);
+    await kernel.start();
+    const result = await kernel.loops.executions.summary("kernel.loop", close.mock.calls[0]![1]);
+    expect(result.lifecycle).toMatchObject({ state: "closed", outcome: "cancelled" });
+    expect(kernel.loops.list()).toHaveLength(0);
+  });
+
   it("rejects a second start() while the kernel is started", async () => {
     dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-kernel-"));
     kernel = createKernel({
@@ -448,10 +667,9 @@ describe("createKernel", () => {
       .spyOn(ProcessSupervisor.prototype, "shutdown")
       .mockRejectedValueOnce(processFailure);
     const steps = [
-      deactivateAll,
-      vi.spyOn(A2AService.prototype, "close"),
       vi.spyOn(SchedulerCore.prototype, "shutdown"),
       vi.spyOn(LoopManager.prototype, "shutdown"),
+      deactivateAll,
       vi.spyOn(InteractionService.prototype, "cancelAll"),
       processShutdown,
       vi.spyOn(CommunicationService.prototype, "shutdown"),

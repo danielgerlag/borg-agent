@@ -1,4 +1,4 @@
-import { createDesktopKernel, type DesktopKernel } from "@borg/host-services";
+import { createHarnessKernel, type HarnessKernel } from "@borg/harness/host";
 /**
  * Starts the test kernel from the shared harness spine, then the print bench.
  */
@@ -28,8 +28,8 @@ export function printBenchPluginIds(): readonly string[] {
   return distribution.plugins.map((plugin) => plugin.id);
 }
 
-export async function startPrintBench(dataDirectory: string): Promise<DesktopKernel> {
-  const kernel = createDesktopKernel({
+export async function startPrintBench(dataDirectory: string): Promise<HarnessKernel> {
+  const kernel = createHarnessKernel({
     distribution,
     plugins: harnessSources(distribution, {
       [ownManifest.id]: {

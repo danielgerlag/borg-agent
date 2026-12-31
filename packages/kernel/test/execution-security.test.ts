@@ -75,7 +75,6 @@ async function createService(
   const registry = new PersistenceRegistry();
   registry.registerConfigStore("test.config", provider);
   const service = new ExecutionSecurityService(new StoreFacade(registry));
-  await service.initialize();
   return service;
 }
 

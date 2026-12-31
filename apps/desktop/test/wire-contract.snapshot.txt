@@ -31,10 +31,10 @@ command borg.channel.slack.getStatus timeout=- input=b844f42798a2e1dc output=1fd
 command borg.channel.slack.verify timeout=30000 input=b844f42798a2e1dc output=1fdf70587bc06f15
 command borg.chat.append timeout=- input=fe5227c77b3b4895 output=9f1fce6ae2876389
 command borg.chat.createSession timeout=- input=61e874992d2b2c59 output=4d782004d2486a70
-command borg.chat.deleteSession timeout=- input=c7248f6508de5386 output=16000b23cd94cbab
+command borg.chat.deleteSession timeout=- input=c7248f6508de5386 output=f8a7672f8ba7a3e5
 command borg.chat.getSession timeout=- input=c7248f6508de5386 output=bbbeb00be787e912
 command borg.chat.importWorkspaceFiles timeout=- input=2cb1c623a47f9073 output=4db5fd456ab9231e
-command borg.chat.listSessions timeout=- input=ac69dd971e79c962 output=86e71441fd16ace0
+command borg.chat.listSessions timeout=- input=d4ef496744e1726a output=627b78fc0761558e
 command borg.chat.listWorkspace timeout=- input=c7248f6508de5386 output=52d4b2b155f3978a
 command borg.chat.previewWorkspaceFile timeout=- input=8ac18980f2b9e3e0 output=6f0a6ad6465ce2e5
 command borg.chat.sendMessage timeout=- input=6788bbbfd9fca0e9 output=8ac3d0d22511617f

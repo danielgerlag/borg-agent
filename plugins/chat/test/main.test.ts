@@ -15,11 +15,13 @@ import {
   type LoopStartInput,
 } from "@borg-agent/contracts";
 import {
+  chatAppend,
   chatCreateSession,
   chatDeleteSession,
   chatDocumentSchema,
   chatGetSession,
   chatListSessions,
+  chatListWorkspace,
   chatSendMessage,
   chatSpawnSubAgent,
   embeddedContentRegistered,
@@ -32,6 +34,7 @@ import {
   type PluginBus,
   type PluginContext,
   type StoreEntry,
+  type StorePage,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import type {
@@ -49,6 +52,7 @@ import {
   StoreFacade,
 } from "../../../packages/kernel/src/persistence";
 import manifest from "../borg.plugin.json";
+import { recordWrites } from "../src/history";
 import chatPlugin from "../src/main";
 
 const CHAT_PLUGIN_ID = chatPlugin.id;
@@ -215,6 +219,7 @@ class MemoryConfigStore implements ConfigStoreProvider {
   async listStore(
     namespace: string,
     prefix: string,
+    page?: StorePage,
   ): Promise<readonly StoreEntry[]> {
     const storedPrefix = namespacePrefix(namespace);
     const entries: StoreEntry[] = [];
@@ -229,11 +234,11 @@ class MemoryConfigStore implements ConfigStoreProvider {
         continue;
       }
       const key = storedKey.slice(storedPrefix.length);
-      if (key.startsWith(prefix)) {
+      if (key.startsWith(prefix) && (!page?.after || key > page.after)) {
         entries.push({ key, value });
       }
     }
-    return entries;
+    return entries.sort((a, b) => a.key < b.key ? -1 : 1).slice(0, page?.limit);
   }
 
   async applyStoreTransaction(
@@ -283,14 +288,11 @@ function createChatHarnessContext(
   );
   const storeFacade = new StoreFacade(persistence);
   const executionSecurity = new ExecutionSecurityService(storeFacade);
-  const executionsReady = executionSecurity.initialize();
   const executions: PluginExecutions = {
     bind: async (intent) => {
-      await executionsReady;
       return executionSecurity.bind(CHAT_PLUGIN_ID, intent, "detached");
     },
     grant: async (executionId) => {
-      await executionsReady;
       await executionSecurity.snapshot(CHAT_PLUGIN_ID, executionId);
       return executionSecurity.createParentGrant({
         parentExecutionId: executionId,
@@ -369,8 +371,12 @@ function createChatHarnessContext(
         await storeFacade.set(CHAT_PLUGIN_ID, key, value);
       },
       delete: (key) => storeFacade.delete(CHAT_PLUGIN_ID, key),
-      list: (prefix = "") => storeFacade.list(CHAT_PLUGIN_ID, prefix),
+      list: (prefix = "", page) => storeFacade.list(CHAT_PLUGIN_ID, prefix, page),
       transaction: async (operations: readonly StoreTransactionOperation[]) => {
+        if (failingStoreSets > 0 && operations.some(({ type, key }) => type === "set" && key.startsWith("sessions/"))) {
+          failingStoreSets -= 1;
+          throw new Error("Injected store failure");
+        }
         if (failingTransactions > 0) {
           failingTransactions -= 1;
           throw new Error("Injected transaction failure");
@@ -425,6 +431,7 @@ function createChatHarnessContext(
       archive: async () => unavailable("skills.archive"),
     },
     workspace: {
+      unload: (sessionId) => { workspaces.delete(sessionId); },
       allocate: (sessionId: string) => {
         const workspace = {
           sessionId,
@@ -578,6 +585,7 @@ function createChatHarnessContext(
     start,
     cancel,
     release,
+    workspaces,
     finish,
     store,
     failNextStoreSets: (count: number) => {
@@ -589,16 +597,30 @@ function createChatHarnessContext(
     failNextLoopStart: () => {
       failLoopStart = true;
     },
+    close: vi.spyOn(executionSecurity, "close"),
     emittedEvents,
     emit: <TEvent extends EventDefinition>(
       event: TEvent,
       payload: EventPayload<TEvent>,
     ) => bus.emit(event, payload),
     executionSnapshot: async (executionId: ExecutionId) => {
-      await executionsReady;
       return executionSecurity.snapshot(CHAT_PLUGIN_ID, executionId);
     },
   };
+}
+
+function gateTransaction(context: PluginContext) {
+  let release!: () => void;
+  let signal!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const entered = new Promise<void>((resolve) => { signal = resolve; });
+  const transaction = context.store.transaction;
+  vi.spyOn(context.store, "transaction").mockImplementationOnce(async (operations) => {
+    signal();
+    await pending;
+    await transaction(operations);
+  });
+  return { entered, release };
 }
 
 describe("borg.chat harness", () => {
@@ -607,6 +629,100 @@ describe("borg.chat harness", () => {
     expect(manifest.permissions).toContain("executions.manage");
     expect(chatPlugin.permissions).toContain("memory.write");
     expect(manifest.permissions).toContain("memory.write");
+  });
+
+  it("pages 2,000 conversations without loading their transcripts, with bounded idle handles", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const { sessionId } = await fixture.invoke(chatCreateSession, {});
+    await fixture.invoke(chatAppend, { sessionId, entry: { role: "event", content: "x".repeat(4096) } });
+    const sample = persistedChatRecord(fixture.store, sessionId);
+    await harness.deactivate();
+    for (let index = 1; index < 2000; index++) {
+      const record = {
+        ...sample,
+        document: {
+          ...sample.document,
+          session: { ...sample.document.session, id: crypto.randomUUID() },
+        },
+      };
+      for (const op of recordWrites(record)) {
+        if (op.type === "set") fixture.store.set(op.key, op.value);
+      }
+    }
+    const restored = createChatHarnessContext(fixture.store);
+    const get = vi.spyOn(restored.context.store, "get");
+    const list = vi.spyOn(restored.context.store, "list");
+    const restarted = await createTestHarness(chatPlugin, restored.context);
+    expect(list.mock.calls).toEqual([["deletions/"], ["recovery/"]]);
+    expect(get).not.toHaveBeenCalled();
+    expect(restored.workspaces.size).toBe(0);
+    const page = await restored.invoke(chatListSessions, { limit: 25 });
+    expect(page.sessions).toHaveLength(25);
+    expect(page.nextCursor).toBeDefined();
+    expect(list).toHaveBeenLastCalledWith("history/all/", { limit: 26 });
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(12_000);
+    expect(get).not.toHaveBeenCalled();
+    const next = await restored.invoke(chatListSessions, { cursor: page.nextCursor!, limit: 25 });
+    expect(new Set([...page.sessions, ...next.sessions].map(({ id }) => id)).size).toBe(50);
+    for (const { id } of page.sessions) {
+      await restored.invoke(chatListWorkspace, { sessionId: id });
+    }
+    expect(restored.workspaces.size).toBe(24);
+    const first = page.sessions[0]!.id;
+    expect(restored.workspaces.has(first)).toBe(false);
+    expect(restored.release).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(25);
+    const loaded = await restored.invoke(chatGetSession, { sessionId: first });
+    expect(loaded.entries[0]?.content).toHaveLength(4096);
+    expect(get).toHaveBeenCalledTimes(26);
+    await restarted.deactivate();
+  });
+
+  it("isolates unreadable records without changing their contents or blocking healthy sessions", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const good = await fixture.invoke(chatCreateSession, {});
+    const bad = await fixture.invoke(chatCreateSession, {});
+    const archived = await fixture.invoke(chatCreateSession, {});
+    await harness.deactivate();
+    const corrupted = { version: 1, original: "retain me" };
+    for (const id of [bad.sessionId, archived.sessionId]) fixture.store.set(`sessions/${id}`, corrupted);
+    fixture.store.set(`recovery/${bad.sessionId}`, true);
+    const restored = createChatHarnessContext(fixture.store);
+    const restarted = await createTestHarness(chatPlugin, restored.context);
+    await expect(restored.invoke(chatGetSession, archived)).rejects.toThrow(/unreadable/);
+    const listed = await restored.invoke(chatListSessions, {});
+    expect(listed.sessions.map(({ id }) => id)).toEqual([good.sessionId]);
+    for (const id of [bad.sessionId, archived.sessionId]) {
+      expect(listed.unreadable).toContain(`sessions/${id}`);
+      expect(restored.store.get(`sessions/${id}`)).toEqual(corrupted);
+    }
+    expect((await restored.invoke(chatGetSession, good)).session.id).toBe(good.sessionId);
+    await restarted.deactivate();
+  });
+
+  it("loads just the pending close and completes it once without redispatch", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    await fixture.invoke(chatCreateSession, {});
+    const created = await fixture.invoke(chatCreateSession, {});
+    const sent = await fixture.invoke(chatSendMessage, { ...created, text: "prompt" });
+    fixture.close.mockRejectedValueOnce(new Error("close interrupted"));
+    await expect(fixture.finish(sent.runId, "durable result")).rejects.toThrow("close interrupted");
+    const key = `recovery/${created.sessionId}`;
+    expect(fixture.store.has(key)).toBe(true);
+    await harness.deactivate();
+    const restored = createChatHarnessContext(fixture.store);
+    const get = vi.spyOn(restored.context.store, "get");
+    const restarted = await createTestHarness(chatPlugin, restored.context);
+    expect(get).toHaveBeenCalledExactlyOnceWith(`sessions/${created.sessionId}`);
+    expect(restored.close).toHaveBeenCalledOnce();
+    expect(restored.workspaces.size).toBe(0);
+    expect(restored.store.has(key)).toBe(false);
+    expect(restored.start).not.toHaveBeenCalled();
+    expect((await restored.invoke(chatGetSession, created)).entries.at(-1)?.content).toBe("durable result");
+    await restarted.deactivate();
   });
 
   it("persists the first user message atomically with a new chat", async () => {
@@ -622,7 +738,7 @@ describe("borg.chat harness", () => {
     expect(
       await fixture.invoke(chatListSessions, {}),
     ).toEqual({ sessions: [] });
-    expect(fixture.release).toHaveBeenCalledOnce();
+    expect(fixture.workspaces.size).toBe(0);
 
     fixture.failNextLoopStart();
     const created = await fixture.invoke(chatCreateSession, {
@@ -745,10 +861,7 @@ describe("borg.chat harness", () => {
         },
       },
     });
-    fixture.store.set(
-      `sessions/${created.sessionId}`,
-      z.json().parse(interrupted),
-    );
+    await fixture.context.store.transaction(recordWrites(interrupted));
     await harness.deactivate();
 
     const restored = createChatHarnessContext(fixture.store);
@@ -779,6 +892,69 @@ describe("borg.chat harness", () => {
       ),
     ).toBe(true);
     await restoredHarness.deactivate();
+  });
+
+  it("retries execution and workspace cleanup after restart without touching descendants or unrelated turns", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const parent = await fixture.invoke(chatCreateSession, {});
+    const first = await fixture.invoke(chatSendMessage, { ...parent, text: "first" });
+    await fixture.finish(first.runId, "first answer");
+    const firstId = persistedChatRecord(fixture.store, parent.sessionId).security.headExecutionId;
+    const child = await fixture.invoke(chatSpawnSubAgent, { parentSessionId: parent.sessionId, task: "own work" });
+    const other = await fixture.invoke(chatCreateSession, { initialMessage: "other work" });
+    const active = await fixture.invoke(chatSendMessage, { ...parent, text: "second" });
+    const activeId = (id: string) => persistedChatRecord(fixture.store, id).security.active!.executionId;
+    const turn = activeId(parent.sessionId);
+    const keep = [activeId(child.childSessionId), activeId(other.sessionId)];
+    const key = (id: string) => namespaceKey("kernel.execution-security", `model-calls/${id}/op`);
+    const payload = { phase: "released", result: { content: "sensitive", reasoning: "private", toolCalls: ["tool"] } };
+    for (const id of [turn, firstId, ...keep]) fixture.store.set(key(id), payload);
+
+    fixture.close.mockRejectedValueOnce(new Error("Injected close failure"));
+    const intent = `deletions/${parent.sessionId}`;
+    expect(await fixture.invoke(chatDeleteSession, parent)).toEqual({ deleted: true, cleanupPending: true });
+    expect(fixture.store.has(`sessions/${parent.sessionId}`)).toBe(false);
+    expect(fixture.store.get(intent)).toMatchObject({ executionId: turn, runId: active.runId });
+    expect(fixture.cancel).toHaveBeenCalledWith(active.runId);
+    expect(fixture.release).not.toHaveBeenCalled();
+    await harness.deactivate();
+
+    const second = createChatHarnessContext(fixture.store);
+    second.release.mockRejectedValueOnce(new Error("Injected workspace failure"));
+    const restart = await createTestHarness(chatPlugin, second.context);
+    expect(second.start).not.toHaveBeenCalled();
+    expect(second.release).toHaveBeenCalledWith(parent.sessionId);
+    expect((await second.invoke(chatListSessions, { includeChildren: true })).pendingCleanup)
+      .toEqual([parent.sessionId]);
+    expect(second.store.has(intent)).toBe(true);
+    for (const id of [firstId, turn]) expect(second.store.get(key(id))).toEqual({ phase: "discarded" });
+    for (const id of keep) expect(second.store.get(key(id))).toEqual(payload);
+    await expect(second.executionSnapshot(turn)).resolves.toMatchObject({
+      lifecycle: { state: "closed", outcome: "deleted" },
+    });
+    await restart.deactivate();
+
+    const last = createChatHarnessContext(fixture.store);
+    const third = await createTestHarness(chatPlugin, last.context);
+    expect(last.start).not.toHaveBeenCalled();
+    expect(last.release).toHaveBeenCalledWith(parent.sessionId);
+    expect(last.store.has(intent)).toBe(false);
+    expect((await last.invoke(chatGetSession, { sessionId: child.childSessionId })).session.parentSessionId)
+      .toBeUndefined();
+    expect(await last.invoke(chatDeleteSession, parent)).toEqual({ deleted: false });
+    await third.deactivate();
+  });
+
+  it("retries cleanup directly when the final intent removal fails", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const session = await fixture.invoke(chatCreateSession, {});
+    vi.spyOn(fixture.context.store, "delete").mockRejectedValueOnce(new Error("intent removal failed"));
+    expect(await fixture.invoke(chatDeleteSession, session)).toEqual({ deleted: true, cleanupPending: true });
+    expect(await fixture.invoke(chatDeleteSession, session)).toEqual({ deleted: true });
+    expect(fixture.store.has(`deletions/${session.sessionId}`)).toBe(false);
+    await harness.deactivate();
   });
 
   it("serializes active-session deletion and cancels its loop", async () => {
@@ -861,6 +1037,83 @@ describe("borg.chat harness", () => {
     await harness.deactivate();
   });
 
+  it("preserves concurrent appends and completions while detaching children", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const parent = await fixture.invoke(chatCreateSession, {});
+    const parentSessionId = parent.sessionId;
+    const child = await fixture.invoke(chatSpawnSubAgent, { parentSessionId, task: "live" });
+    const sessionId = child.childSessionId;
+    const active = persistedChatRecord(fixture.store, sessionId).security.active!;
+    const other = await fixture.invoke(chatCreateSession, { parentSessionId });
+    const gate = gateTransaction(fixture.context);
+    const deletion = fixture.invoke(chatDeleteSession, parent);
+    await gate.entered;
+    const appended = fixture.invoke(chatAppend, { sessionId, entry: { role: "event", content: "overlap" } });
+    const completed = fixture.finish(child.runId, "final result");
+    const removed = fixture.invoke(chatDeleteSession, other);
+    const created = fixture.invoke(chatCreateSession, { parentSessionId });
+    gate.release();
+    await Promise.all([deletion, appended, completed, removed]);
+    await expect(created).rejects.toThrow(/unavailable/);
+    await harness.deactivate();
+
+    const restored = createChatHarnessContext(fixture.store);
+    const restarted = await createTestHarness(chatPlugin, restored.context);
+    const document = await restored.invoke(chatGetSession, { sessionId });
+    expect(document.session.parentSessionId).toBeUndefined();
+    expect(document.session.status).toBe("idle");
+    expect(document.entries.map(({ content }) => content)).toEqual(["live", "overlap", "final result"]);
+    const head = persistedChatRecord(restored.store, sessionId).security.headExecutionId;
+    expect(head).toBe(active.executionId);
+    await expect(restored.executionSnapshot(head)).resolves.toMatchObject({
+      lifecycle: { state: "closed", outcome: "completed" },
+    });
+    await expect(restored.invoke(chatGetSession, other)).rejects.toThrow(/unavailable/);
+    await restarted.deactivate();
+  });
+
+  it("re-reads children removed before the parent can acquire their queues", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const parent = await fixture.invoke(chatCreateSession, {});
+    const child = await fixture.invoke(chatCreateSession, { parentSessionId: parent.sessionId });
+    const gate = gateTransaction(fixture.context);
+    const childDeletion = fixture.invoke(chatDeleteSession, child);
+    await gate.entered;
+    const creation = fixture.invoke(chatCreateSession, { parentSessionId: parent.sessionId });
+    const deletion = fixture.invoke(chatDeleteSession, parent);
+    const created = await creation;
+    gate.release();
+    await Promise.all([deletion, childDeletion]);
+    await harness.deactivate();
+    const restored = createChatHarnessContext(fixture.store);
+    const restarted = await createTestHarness(chatPlugin, restored.context);
+    const listed = await restored.invoke(chatListSessions, { includeChildren: true });
+    expect(listed.sessions.map(({ id }) => id)).toEqual([created.sessionId]);
+    expect(listed.sessions[0]?.parentSessionId).toBeUndefined();
+    await restarted.deactivate();
+  });
+
+  it("leaves child security, relationship and active state intact on transaction failure", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const parent = await fixture.invoke(chatCreateSession, {});
+    const child = await fixture.invoke(chatSpawnSubAgent, { parentSessionId: parent.sessionId, task: "live" });
+    const sessionId = child.childSessionId;
+    const before = persistedChatRecord(fixture.store, sessionId);
+    fixture.failNextTransaction();
+    await expect(fixture.invoke(chatDeleteSession, parent)).rejects.toThrow(/transaction failure/);
+    expect(persistedChatRecord(fixture.store, sessionId)).toEqual(before);
+    expect(await fixture.invoke(chatGetSession, { sessionId })).toEqual(before.document);
+    await expect(fixture.executionSnapshot(before.security.active!.executionId))
+      .resolves.toMatchObject({ lifecycle: { state: "open" } });
+    await fixture.finish(child.runId, "done");
+    expect(persistedChatRecord(fixture.store, sessionId).security.headExecutionId)
+      .toBe(before.security.active!.executionId);
+    await harness.deactivate();
+  });
+
   it("keeps child sessions reachable when their parent is deleted", async () => {
     const fixture = createChatHarnessContext();
     const harness = await createTestHarness(chatPlugin, fixture.context);
@@ -894,12 +1147,8 @@ describe("borg.chat harness", () => {
 
     await fixture.invoke(chatDeleteSession, { sessionId: parent.sessionId });
     const listed = await fixture.invoke(chatListSessions, {});
-    expect(listed.sessions).toEqual([
-      expect.objectContaining({
-        id: child.childSessionId,
-        parentSessionId: undefined,
-      }),
-    ]);
+    expect(listed.sessions.map(({ id }) => id)).toEqual([child.childSessionId]);
+    expect(listed.sessions[0]?.parentSessionId).toBeUndefined();
     await harness.deactivate();
   });
 

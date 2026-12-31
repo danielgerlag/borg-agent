@@ -101,9 +101,17 @@ export const chatListSessions = defineCommand({
     .object({
       parentSessionId: z.string().uuid().optional(),
       includeChildren: z.boolean().default(true),
+      activeOnly: z.boolean().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().regex(/^\d{16}_[a-f0-9-]{36}$/).optional(),
     })
     .strict(),
-  output: z.object({ sessions: z.array(chatSessionSchema) }).strict(),
+  output: z.object({
+    sessions: z.array(chatSessionSchema),
+    nextCursor: z.string().optional(),
+    unreadable: z.array(z.string()).optional(),
+    pendingCleanup: z.array(z.string().uuid()).optional(),
+  }).strict(),
 });
 
 export const chatGetSession = defineCommand({
@@ -143,7 +151,7 @@ export const chatAppend = defineCommand({
 export const chatDeleteSession = defineCommand({
   id: "borg.chat.deleteSession",
   input: z.object({ sessionId: z.string().uuid() }).strict(),
-  output: z.object({ deleted: z.boolean() }).strict(),
+  output: z.object({ deleted: z.boolean(), cleanupPending: z.literal(true).optional() }).strict(),
 });
 
 export const chatSpawnSubAgent = defineCommand({

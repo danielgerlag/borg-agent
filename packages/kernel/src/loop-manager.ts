@@ -1,3 +1,4 @@
+import { LoopRetention } from "./loop-retention";
 import { compactHistory, wrapCall } from "./loop-hooks";
 import type { HostLoopStrategy, AgentProfiles } from "./host-services";
 import {
@@ -29,6 +30,9 @@ interface LoopRun {
   readonly ownerSignal?: AbortSignal | undefined;
   readonly onOwnerAbort?: (() => void) | undefined;
   toolPolicy?: Disposable | undefined;
+  policyCleanup?: Promise<void>;
+  finalization?: Promise<void>;
+  forgetOnFinalize?: boolean;
   execution?: ExecutionBinding | undefined;
   ownsExecution: boolean;
   activePolicyInteractionId?: string | undefined;
@@ -69,6 +73,16 @@ function deepFreeze<T>(value: T): T {
 }
 
 export interface LoopManagerOptions {
+  /** Maximum wait for owned execution cleanup and terminal event deliveries. */
+  readonly drainTimeoutMs?: number;
+  /** Host-wide limits. Bytes are measured as UTF-8 encoded JSON. */
+  readonly retention?: {
+    readonly maxCompletedRuns?: number;
+    readonly maxCompletedBytes?: number;
+    readonly maxEvents?: number;
+    readonly maxEventBytes?: number;
+  };
+  readonly logError?: (message: string, error: unknown) => void;
   readonly canInvokeTools?: (pluginId: string) => boolean;
   readonly profiles?: AgentProfiles | undefined;
   readonly prompts?: PromptAssembler;
@@ -78,6 +92,8 @@ export interface LoopManagerOptions {
 }
 
 export class LoopManager {
+  #shutdown: Promise<void> | undefined;
+  #stopped = false;
   readonly #defaultStrategy: string | undefined;
   readonly #strategies = new Map<string, { strategy: HostLoopStrategy; signal?: AbortSignal }>();
   readonly #runs = new Map<string, LoopRun>();
@@ -89,7 +105,7 @@ export class LoopManager {
     symbol,
     LoopEventSubscription
   >();
-  readonly #eventHistory = new Map<string, LoopEvent[]>();
+  readonly #retention: LoopRetention;
   readonly #announcedInteractionIds = new Set<string>();
 
   constructor(
@@ -98,6 +114,12 @@ export class LoopManager {
     readonly tools: ToolService,
     private readonly options: LoopManagerOptions = {},
   ) {
+    this.#retention = new LoopRetention(options.retention ?? {}, (id) => {
+      // Remove registry references. Already queued live deliveries still finish.
+      for (const [token, subscription] of this.#eventSubscribers) {
+        if (subscription.runId === id) this.#eventSubscribers.delete(token);
+      }
+    });
     this.#defaultStrategy = options.strategies?.[0]?.id;
     for (const strategy of options.strategies ?? []) {
       if (this.#strategies.has(strategy.id)) throw new Error(`Duplicate strategy ${strategy.id}`);
@@ -189,6 +211,7 @@ export class LoopManager {
     ownerSignal?: AbortSignal,
     toolInvocationAllowed = this.options.canInvokeTools?.(ownerPluginId) ?? ownerPluginId === "kernel.loop",
   ): Promise<LoopRunSnapshot> {
+    if (this.#shutdown) throw new Error("Loop manager is shutting down");
     ownerSignal?.throwIfAborted();
     const parsedInput = loopStartInputSchema.parse(candidate);
     const persona = this.options.profiles
@@ -286,6 +309,9 @@ export class LoopManager {
           : undefined,
       systemPrompt: [assembled?.system, strategy.instruction].filter(Boolean).join("\n\n"),
     };
+    // Prompt assembly may have crossed shutdown or plugin deactivation.
+    if (this.#shutdown) throw new Error("Loop manager is shutting down");
+    ownerSignal?.throwIfAborted();
     const now = new Date().toISOString();
     const controller = new AbortController();
     const runId = randomUUID();
@@ -300,7 +326,7 @@ export class LoopManager {
       onOwnerAbort: ownerSignal ? onOwnerAbort : undefined,
       ownsExecution: input.security.kind === "root",
       pauseRequested: false,
-      snapshot: Object.freeze(loopRunSnapshotSchema.parse({
+      snapshot: deepFreeze(loopRunSnapshotSchema.parse({
         id: runId,
         status: "running",
         prompt: input.prompt,
@@ -319,17 +345,18 @@ export class LoopManager {
     };
     this.#runs.set(run.snapshot.id, run);
     ownerSignal?.addEventListener("abort", onOwnerAbort, { once: true });
-    if (ownerSignal?.aborted) {
-      this.cancel(run.snapshot.id, ownerPluginId);
-      return run.snapshot;
-    }
     this.#publish(run.snapshot);
     this.#emit({
       type: "state",
       runId: run.snapshot.id,
       status: "running",
     });
-    void this.#execute(run, input);
+    run.finalization = this.#execute(run, input)
+      .finally(() => {
+        this.#runs.delete(runId);
+        if (!run.forgetOnFinalize) this.#retention.retain(ownerPluginId, run.snapshot);
+      })
+      .catch((error: unknown) => this.#reportFailure(run, "finalization", error));
     return run.snapshot;
   }
 
@@ -337,7 +364,7 @@ export class LoopManager {
     runId: string,
     requesterPluginId?: string,
   ): LoopRunSnapshot | undefined {
-    const run = this.#runs.get(runId);
+    const run = this.#runs.get(runId) ?? this.#retention.get(runId);
     if (
       !run ||
       (requesterPluginId !== undefined &&
@@ -349,7 +376,7 @@ export class LoopManager {
   }
 
   list(requesterPluginId?: string): readonly LoopRunSnapshot[] {
-    return [...this.#runs.values()]
+    return [...this.#runs.values(), ...this.#retention.completed()]
       .filter(
         (run) =>
           requesterPluginId === undefined ||
@@ -357,6 +384,20 @@ export class LoopManager {
       )
       .map(({ snapshot }) => snapshot)
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  }
+
+  /** Drop session content on workspace deletion, without losing unfinished cleanup. */
+  forgetSession(pluginId: string, sessionId: string): void {
+    for (const run of [...this.#runs.values(), ...this.#retention.completed()]) {
+      if (run.ownerPluginId !== pluginId || run.snapshot.sessionId !== sessionId) continue;
+      const id = run.snapshot.id;
+      const pending = this.#runs.get(id);
+      if (pending) pending.forgetOnFinalize = true;
+      for (const subscription of this.#eventSubscribers.values()) {
+        if (subscription.runId === id) subscription.active = false;
+      }
+      this.#retention.forget(id);
+    }
   }
 
   countLive(ownerPluginId?: string): number {
@@ -414,26 +455,58 @@ export class LoopManager {
   }
 
   async cancelOwned(pluginId: string): Promise<void> {
-    const runIds = new Set(
-      [...this.#runs.values()]
-        .filter(({ ownerPluginId }) => ownerPluginId === pluginId)
-        .map(({ snapshot }) => snapshot.id),
-    );
-    for (const runId of runIds) {
-      this.cancel(runId, pluginId);
+    if (this.#shutdown) {
+      // Global shutdown already waited for every owner, including on timeout.
+      await this.#shutdown.catch(() => undefined);
+      return;
     }
-    await Promise.allSettled(
-      [...this.#eventSubscribers.values()]
-        .filter(({ runId }) => runIds.has(runId))
-        .map(({ tail }) => tail),
-    );
+    await this.#drain(pluginId);
   }
 
-  shutdown(): void {
-    for (const run of this.#runs.values()) {
-      if (["running", "waiting", "paused"].includes(run.snapshot.status)) {
-        this.cancel(run.snapshot.id);
-      }
+  shutdown(): Promise<void> {
+    if (!this.#shutdown) {
+      // Publish the barrier before cancellation can re-enter from an abort handler.
+      this.#shutdown = Promise.resolve()
+        .then(() => this.#drain())
+        .finally(() => { this.#stopped = true; });
+    }
+    return this.#shutdown;
+  }
+
+  async #drain(pluginId?: string): Promise<void> {
+    const runs = [...this.#runs.values()].filter((run) =>
+      pluginId === undefined || run.ownerPluginId === pluginId,
+    );
+    const subscribers = [...this.#eventSubscribers.values()].filter(({ runId }) => this.get(runId, pluginId));
+    for (const run of runs) this.cancel(run.snapshot.id);
+
+    const drain = async (): Promise<void> => {
+      await Promise.all(runs.map((run) => run.finalization));
+      // Finalization itself can publish usage or terminal events.
+      await Promise.all(subscribers.map(({ tail }) => tail));
+    };
+    const timeout = this.options.drainTimeoutMs ?? 3_000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        drain(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(
+            `Loop drain exceeded ${timeout}ms for ${runs.length} run(s)`,
+          )), timeout);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  #reportFailure(run: LoopRun, action: string, error: unknown): void {
+    const message = `[kernel] loop ${run.snapshot.id} ${action} failed`;
+    try {
+      (this.options.logError ?? console.error)(message, error);
+    } catch {
+      console.error(message, error);
     }
   }
 
@@ -454,7 +527,7 @@ export class LoopManager {
     requesterPluginId: string,
     subscriber: (event: LoopEvent) => void | Promise<void>,
   ): Disposable {
-    if (!this.get(runId, requesterPluginId)) {
+    if (!this.get(runId, requesterPluginId) || this.#runs.get(runId)?.forgetOnFinalize) {
       throw new Error(`Loop ${runId} is unavailable`);
     }
     const token = Symbol("loop-event-subscriber");
@@ -465,7 +538,7 @@ export class LoopManager {
       tail: Promise.resolve(),
     };
     this.#eventSubscribers.set(token, subscription);
-    for (const event of this.#eventHistory.get(runId) ?? []) {
+    for (const event of this.#retention.history(runId)) {
       this.#deliverEvent(subscription, event);
     }
     return {
@@ -637,6 +710,7 @@ export class LoopManager {
           await strategy.afterTurn?.(context);
           run.controller.signal.throwIfAborted();
           await this.#closeOwnedExecution(run, "completed");
+          run.controller.signal.throwIfAborted();
           this.#update(run, { status: "completed", output: completion.content });
           this.#emit({ type: "final", runId: run.snapshot.id, output: completion.content });
           return;
@@ -753,16 +827,24 @@ export class LoopManager {
       });
       await this.#closeOwnedExecution(run, "failed");
     } finally {
-      if (
-        ["completed", "failed", "cancelled"].includes(
-          run.snapshot.status,
-        ) &&
-        run.toolPolicy
-      ) {
-        await run.toolPolicy.dispose();
-        run.toolPolicy = undefined;
-      }
+      this.#releasePolicy(run);
+      await run.policyCleanup;
     }
+  }
+
+  // Abort catalog preparation promptly on cancel, but keep disposal in the
+  // run's drain barrier. Both synchronous throws and rejections are observed.
+  #releasePolicy(run: LoopRun): void {
+    const policy = run.toolPolicy;
+    if (!policy) return;
+    run.toolPolicy = undefined;
+    run.policyCleanup = (async () => {
+      try {
+        await policy.dispose();
+      } catch (error) {
+        this.#reportFailure(run, "tool policy disposal", error);
+      }
+    })();
   }
 
   async #closeOwnedExecution(
@@ -772,23 +854,38 @@ export class LoopManager {
     if (!run.ownsExecution || !run.execution) {
       return;
     }
-    await run.execution.close({
-      outcome,
-      reason: `Loop ${run.snapshot.id} ${outcome}`,
-    });
+    // A rejected completion close enters the failure path. Never issue a
+    // second, conflicting close against an indeterminate durable outcome.
+    run.ownsExecution = false;
+    if (this.#stopped) {
+      this.#reportFailure(run, "execution close", new Error("Shutdown deadline expired"));
+      return;
+    }
+    try {
+      await run.execution.close({
+        outcome,
+        reason: `Loop ${run.snapshot.id} ${outcome}`,
+      });
+    } catch (error) {
+      this.#reportFailure(run, "execution close", error);
+      if (outcome === "completed") throw new Error("Loop execution close failed", { cause: error });
+    }
   }
 
   /** Apply a host projection, including late usage for terminal runs. */
   reportUsage(event: Omit<Extract<LoopEvent, { type: "usage" }>, "timestamp" | "type">): void {
     const { runId, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, costsByCurrency } = event;
-    const run = this.#runs.get(runId);
-    if (!run) return;
+    const pending = this.#runs.get(runId);
+    const run = pending ?? this.#retention.get(runId);
+    if (!run || pending?.forgetOnFinalize) return;
     const patch = { inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, costsByCurrency };
-    run.snapshot = Object.freeze(loopRunSnapshotSchema.parse({
+    const snapshot = deepFreeze(loopRunSnapshotSchema.parse({
       ...run.snapshot, ...patch, updatedAt: new Date().toISOString(),
     }));
-    this.#publish(run.snapshot);
+    if (pending) pending.snapshot = snapshot;
+    this.#publish(snapshot);
     this.#emit({ type: "usage", runId, ...patch });
+    if (!pending) this.#retention.retain(run.ownerPluginId, snapshot);
   }
 
   #belongsToActiveTool(
@@ -844,7 +941,7 @@ export class LoopManager {
       return;
     }
     const previousStatus = run.snapshot.status;
-    run.snapshot = Object.freeze(loopRunSnapshotSchema.parse({
+    run.snapshot = deepFreeze(loopRunSnapshotSchema.parse({
       ...run.snapshot,
       ...patch,
       updatedAt: new Date().toISOString(),
@@ -853,8 +950,7 @@ export class LoopManager {
       if (run.ownerSignal && run.onOwnerAbort) {
         run.ownerSignal.removeEventListener("abort", run.onOwnerAbort);
       }
-      void run.toolPolicy?.dispose();
-      run.toolPolicy = undefined;
+      this.#releasePolicy(run);
     }
     this.#publish(run.snapshot);
     if (run.snapshot.status !== previousStatus) {
@@ -885,12 +981,8 @@ export class LoopManager {
         timestamp: new Date().toISOString(),
       }),
     );
-    const history = this.#eventHistory.get(event.runId) ?? [];
-    history.push(event);
-    if (history.length > 256) {
-      history.shift();
-    }
-    this.#eventHistory.set(event.runId, history);
+    if (this.#runs.get(event.runId)?.forgetOnFinalize) return;
+    this.#retention.append(event);
     for (const subscription of this.#eventSubscribers.values()) {
       this.#deliverEvent(subscription, event);
     }

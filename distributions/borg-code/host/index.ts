@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { LoopRunSnapshot } from "@borg-agent/contracts";
 import { createKernel, type Kernel } from "@borg-agent/kernel";
-import { codeModules, pluginSources } from "@borg/host-services/headless";
+import { codeModules } from "./modules";
+import { pluginSources } from "@borg/host-services/headless";
 import { ollamaConnect } from "@borg/plugin-ollama/contract";
-import { dependencies } from "../package.json";
+import { borg, dependencies } from "../package.json";
 import { codeDistribution } from "../src";
 
 export function createCodeKernel(dataDirectory: string) {
   return createKernel({
     distribution: codeDistribution,
     host: { dataDirectory },
-    plugins: pluginSources(dependencies, require),
+    plugins: pluginSources(dependencies, require, borg.hostOnly),
     modules: codeModules,
     resolveSecretStore: async () => "borg.secrets.dev",
   });

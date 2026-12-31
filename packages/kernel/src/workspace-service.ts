@@ -296,13 +296,18 @@ export class WorkspaceService {
     return real;
   }
 
+  unload(ownerPluginId: string, sessionId: string): void {
+    sessionIdSchema.parse(sessionId);
+    this.#handles.delete(`${ownerPluginId}:${sessionId}`);
+  }
+
   async release(ownerPluginId: string, sessionId: string): Promise<void> {
     const handle = this.get(ownerPluginId, sessionId);
     if (!handle) {
       return;
     }
-    this.#handles.delete(`${ownerPluginId}:${sessionId}`);
     await rm(handle.rootPath, { recursive: true, force: true });
+    this.#handles.delete(`${ownerPluginId}:${sessionId}`);
   }
 
   #requireHandle(ownerPluginId: string, sessionId: string): WorkspaceHandle {

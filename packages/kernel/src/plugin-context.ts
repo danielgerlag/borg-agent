@@ -741,6 +741,10 @@ function bindWorkspace(scope: Scope): Pick<Services, "workspace"> {
   } = scope;
   return {
     workspace: {
+      unload: (sessionId) => {
+        assertPermission("workspace.manage");
+        requireWorkspaces().unload(manifest.id, sessionId);
+      },
       allocate: (sessionId) => {
         assertPermission("workspace.manage");
         return requireWorkspaces().allocate(manifest.id, sessionId);
@@ -770,9 +774,10 @@ function bindWorkspace(scope: Scope): Pick<Services, "workspace"> {
           destDir,
         );
       },
-      release: (sessionId) => {
+      release: async (sessionId) => {
         assertPermission("workspace.manage");
-        return requireWorkspaces().release(manifest.id, sessionId);
+        await requireWorkspaces().release(manifest.id, sessionId);
+        scope.dependencies.loops?.forgetSession(manifest.id, sessionId);
       },
     },
   };

@@ -194,6 +194,9 @@ export default defineUiPlugin<Component>({
 
     const ChatWorkspace: Component = () => {
       const [sessions, setSessions] = createSignal<readonly ChatSession[]>([]);
+      const [nextCursor, setNextCursor] = createSignal<string>();
+      const [unreadable, setUnreadable] = createSignal<readonly string[]>([]);
+      const [loadingMore, setLoadingMore] = createSignal(false);
       const [document, setDocument] = createSignal<ChatDocument>();
       const [files, setFiles] = createSignal<readonly WorkspaceFile[]>([]);
       const [selectedPath, setSelectedPath] = createSignal<string>();
@@ -208,6 +211,8 @@ export default defineUiPlugin<Component>({
       const [spawningSubAgent, setSpawningSubAgent] = createSignal(false);
       const [composingNew, setComposingNew] = createSignal(false);
       const [workspaceOpen, setWorkspaceOpen] = createSignal(false);
+      const [pendingCleanup, setPendingCleanup] = createSignal<string[]>([]);
+      const [deleting, setDeleting] = createSignal(false);
       const [deleteCandidate, setDeleteCandidate] = createSignal<ChatSession>();
       const [initialLoadComplete, setInitialLoadComplete] = createSignal(false);
       const [error, setError] = createSignal<string>();
@@ -391,7 +396,13 @@ export default defineUiPlugin<Component>({
         if (!active) {
           return;
         }
-        setSessions(result.sessions);
+        const currentSession = document()?.session;
+        const keepSelected = currentSession && result.nextCursor &&
+          !result.sessions.some(({ id }) => id === currentSession.id);
+        setSessions(keepSelected ? [...result.sessions, currentSession] : result.sessions);
+        setNextCursor(result.nextCursor);
+        setUnreadable(result.unreadable ?? []);
+        setPendingCleanup(result.pendingCleanup ?? []);
 
         const preferred = preferredSessionId
           ? result.sessions.find(({ id }) => id === preferredSessionId)
@@ -403,17 +414,44 @@ export default defineUiPlugin<Component>({
           await selectSession(preferred.id);
           return;
         }
-        if (currentId && currentExists) {
+        if (currentId && (currentExists || keepSelected)) {
           return;
         }
         if (composingNew()) {
           return;
         }
-        const next = result.sessions[0];
-        if (next) {
-          await selectSession(next.id);
-        } else {
-          beginNewChat();
+        for (const next of result.sessions) {
+          try {
+            await selectSession(next.id);
+            return;
+          } catch (error) {
+            // An unreadable transcript should not hide the next healthy chat.
+            if (!active || document() || composingNew()) return;
+            if (!describeError(error).includes("is unreadable")) throw error;
+            setUnreadable((keys) => [...keys, `sessions/${next.id}`]);
+            setSessions((items) => items.filter(({ id }) => id !== next.id));
+          }
+        }
+        beginNewChat();
+      };
+
+      const loadOlder = async (): Promise<void> => {
+        const cursor = nextCursor();
+        if (!cursor || loadingMore()) return;
+        setLoadingMore(true);
+        try {
+          const result = await context.bus.invoke(chatListSessions, { cursor });
+          if (!active || nextCursor() !== cursor) return;
+          setSessions((current) => {
+            const known = new Set(current.map(({ id }) => id));
+            return [...current, ...result.sessions.filter(({ id }) => !known.has(id))];
+          });
+          setNextCursor(result.nextCursor);
+          setUnreadable(result.unreadable ?? []);
+        } catch (failure) {
+          setError(describeError(failure));
+        } finally {
+          setLoadingMore(false);
         }
       };
 
@@ -675,11 +713,11 @@ export default defineUiPlugin<Component>({
       });
 
       const deleteSession = async (sessionId: string): Promise<void> => {
+        if (deleting()) return;
+        setDeleting(true);
         setError(undefined);
         try {
-          await context.bus.invoke(chatDeleteSession, {
-            sessionId,
-          });
+          const result = await context.bus.invoke(chatDeleteSession, { sessionId });
           if (document()?.session.id === sessionId) {
             selectionGeneration += 1;
             refreshGeneration += 1;
@@ -693,6 +731,9 @@ export default defineUiPlugin<Component>({
             setWorkspaceOpen(false);
           }
           await refreshSessions();
+          if (result.cleanupPending) {
+            setPendingCleanup((ids) => [...new Set([...ids, sessionId])]);
+          }
           queueMicrotask(() => {
             if (document()) {
               conversationHeading?.focus();
@@ -703,6 +744,8 @@ export default defineUiPlugin<Component>({
         } catch (failure) {
           setError(describeError(failure));
           queueMicrotask(() => deleteTrigger?.focus());
+        } finally {
+          setDeleting(false);
         }
       };
 
@@ -1048,7 +1091,9 @@ export default defineUiPlugin<Component>({
                           "bg-[var(--panel)] text-[var(--accent)]":
                             document()?.session.id === session.id,
                         }}
-                        onClick={() => void selectSession(session.id)}
+                        onClick={() => void selectSession(session.id).catch((error: unknown) =>
+                          setError(describeError(error)),
+                        )}
                         data-testid={`chat-session-item-${session.id}`}
                       >
                         <span class="block truncate font-medium">
@@ -1062,7 +1107,18 @@ export default defineUiPlugin<Component>({
                     </div>
                   )}
                 </For>
+                <Show when={nextCursor()}>
+                  <Button variant="secondary" size="sm" disabled={loadingMore()} onClick={() => void loadOlder()}
+                    data-testid="chat-load-older">
+                    Load older chats
+                  </Button>
+                </Show>
               </div>
+              <Show when={unreadable().length > 0}>
+                <p role="alert" class="mt-2 text-xs text-[var(--text-muted)]">
+                  Some saved chat records could not be read. Their data was left unchanged.
+                </p>
+              </Show>
             </aside>
 
             <div class="flex min-h-0 min-w-0 flex-col">
@@ -1138,6 +1194,7 @@ export default defineUiPlugin<Component>({
                         deleteTrigger = element;
                       }}
                       type="button"
+                      disabled={deleting()}
                       aria-label="Delete conversation"
                       class="rounded-lg p-2 text-[var(--text-subtle)] hover:bg-[var(--danger)]/10 hover:text-[var(--danger)]"
                       onClick={() => {
@@ -1338,6 +1395,17 @@ export default defineUiPlugin<Component>({
                     )}
                   </Show>
 
+                  <Show when={pendingCleanup()[0]}>
+                    {(sessionId) => (
+                      <div role="alert" class="flex items-center justify-between gap-2 px-5 py-3 text-sm">
+                        <p>Chat removed. Cleanup is pending and will retry on restart.</p>
+                        <Button size="sm" disabled={deleting()} onClick={() => void deleteSession(sessionId())}
+                          data-testid="chat-retry-cleanup">
+                          Retry cleanup
+                        </Button>
+                      </div>
+                    )}
+                  </Show>
                   <Show when={error()}>
                     {(message) => (
                       <div
@@ -1660,7 +1728,8 @@ export default defineUiPlugin<Component>({
                     id="chat-delete-description"
                     class="mt-3 text-sm leading-6 text-[var(--text-muted)]"
                   >
-                    This chat and its generated files will be permanently removed.
+                    This removes the conversation and schedules deletion of its workspace files and saved model replies.
+                    Child chats, separate memories and usage records are kept. Failed cleanup retries on restart.
                   </p>
                   <div class="mt-6 flex justify-end gap-3">
                     <Button
@@ -1709,10 +1778,16 @@ export default defineUiPlugin<Component>({
       const subscriptions: Disposable[] = [];
 
       const refresh = async (): Promise<void> => {
-        const result = await context.bus.invoke(chatListSessions, {});
-        if (active) {
-          setSessions(result.sessions);
-        }
+        const running: ChatSession[] = [];
+        let cursor: string | undefined;
+        do {
+          const result = await context.bus.invoke(chatListSessions, {
+            activeOnly: true, ...(cursor ? { cursor } : {}),
+          });
+          running.push(...result.sessions);
+          cursor = result.nextCursor;
+        } while (active && cursor);
+        if (active) setSessions(running);
       };
 
       const subscribe = async (): Promise<void> => {

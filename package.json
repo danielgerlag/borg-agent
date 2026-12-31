@@ -5,7 +5,7 @@
   "license": "MIT",
   "packageManager": "pnpm@12.0.0",
   "engines": {
-    "node": ">=22"
+    "node": "^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "lint": "eslint .",
@@ -19,7 +19,8 @@
     "test:coverage": "pnpm build && vitest run --coverage && pnpm test:ui --coverage",
     "test:e2e": "pnpm build && playwright test",
     "package:mac": "node scripts/package-macos.mjs",
-    "verify:deploy": "node scripts/verify-packaged-app.mjs --deploy",
+    "verify:headless": "node scripts/verify-headless.mjs",
+    "verify:deploy": "pnpm verify:headless && node scripts/verify-packaged-app.mjs --deploy",
     "verify:package:mac": "node scripts/verify-packaged-app.mjs",
     "verify:graph-ui": "pnpm build && node scripts/verify-graph-designer.mjs",
     "verify:tla": "node scripts/verify-tla.mjs",

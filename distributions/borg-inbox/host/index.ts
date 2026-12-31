@@ -1,8 +1,9 @@
 import { createKernel, type KernelHost, type PluginSource } from "@borg-agent/kernel";
 import { definePlugin } from "@borg-agent/plugin-sdk";
 import type { SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
-import { inboxModules, pluginSources } from "@borg/host-services/headless";
-import { dependencies } from "../package.json";
+import { inboxModules } from "./modules";
+import { pluginSources } from "@borg/host-services/headless";
+import { borg, dependencies } from "../package.json";
 import { inboxDistribution } from "../src";
 
 // The desktop vault uses Electron safeStorage. A Node embedder supplies its OS vault.
@@ -31,7 +32,7 @@ export function createInboxKernel(host: KernelHost, secrets: SecretStoreProvider
   return createKernel({
     distribution: inboxDistribution,
     host,
-    plugins: [...pluginSources(dependencies, require), osSecrets(secrets)],
+    plugins: [...pluginSources(dependencies, require, borg.hostOnly), osSecrets(secrets)],
     modules: inboxModules,
     resolveSecretStore: async () => "borg.secrets.os",
   });

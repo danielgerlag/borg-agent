@@ -32,6 +32,7 @@ import {
 } from "@borg-agent/plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import { compareClassification } from "./classification-service";
+import { discardModelResults } from "./model-gateway";
 import { StoreFacade } from "./persistence";
 
 export {
@@ -74,6 +75,8 @@ export type { ExecutionBindIntent } from "@borg-agent/plugin-sdk/capabilities";
 export type { ParentExecutionGrant } from "@borg-agent/plugin-sdk";
 
 export interface ExecutionBinding {
+  /** Remove stored model payloads from this closed execution and retain operation tombstones. */
+  discardModelResults(): Promise<void>;
   readonly id: ExecutionId;
   observe(
     input: ExecutionObservationInput,
@@ -230,14 +233,24 @@ export class ExecutionSecurityService {
 
   constructor(readonly store: StoreFacade) {}
 
-  async initialize(): Promise<void> {
-    const entries = await this.store.list(
-      STORE_NAMESPACE,
-      CONTEXT_PREFIX,
-    );
-    for (const entry of entries) {
-      executionSecurityContextSchema.parse(entry.value);
+  /** Explicit integrity check for maintenance. Normal startup resolves by ID or subject. */
+  async auditStoredContexts(): Promise<void> {
+    let after: string | undefined;
+    const limit = 128;
+    for (;;) {
+      const entries = await this.store.list(STORE_NAMESPACE, CONTEXT_PREFIX, {
+        limit, ...(after ? { after } : {}),
+      });
+      for (const entry of entries) this.#parseContext(entry.key, entry.value);
+      if (entries.length < limit) return;
+      after = entries[entries.length - 1]!.key;
     }
+  }
+
+  #parseContext(key: string, value: unknown): ExecutionSecurityContext {
+    const context = executionSecurityContextSchema.parse(value);
+    if (contextKey(context.id) !== key) throw new Error("Execution context key mismatch");
+    return context;
   }
 
   async bind(
@@ -747,7 +760,7 @@ export class ExecutionSecurityService {
     if (value === undefined) {
       throw new Error(`Execution ${executionId} does not exist`);
     }
-    return executionSecurityContextSchema.parse(value);
+    return this.#parseContext(contextKey(executionId), value);
   }
 
   #binding(
@@ -756,6 +769,14 @@ export class ExecutionSecurityService {
   ): ExecutionBinding {
     return Object.freeze({
       id: executionId,
+      discardModelResults: () => this.#mutate(async () => {
+        const execution = await this.snapshot(ownerPluginId, executionId);
+        if (execution.lifecycle.state !== "closed") {
+          throw new Error("Cannot discard model results for an open execution");
+        }
+        // The execution lock also guards durable result release.
+        await discardModelResults(this.store, executionId);
+      }),
       observe: (input: ExecutionObservationInput) =>
         this.observe(ownerPluginId, executionId, input),
       importDetachedResult: (childExecutionId: ExecutionId) =>

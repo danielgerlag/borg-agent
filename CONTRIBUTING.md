@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 22 or newer. CI runs Node 24.
+- Use Node.js 24.15.0 or newer in the 24.x line, or Node.js 26 or newer. Linux CI runs the minimum development version including the UI suite. macOS CI runs current Node 24. The isolated candidate is also executed on Node 22.0.0, the public runtime floor.
 - pnpm 12.0.0. The version is pinned in the root `package.json` under `packageManager`. Run it through Corepack (`corepack pnpm ...`) or through npm (`npx --yes pnpm@12.0.0 ...`). The commands below say `pnpm` for short.
 
 ## Install
@@ -121,4 +121,4 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope wh
 
 Place Solid component tests in `test/**/*.test.tsx` alongside the owning app, package, distribution or plugin. After building, run `pnpm test:ui` for jsdom tests or `pnpm test:ui --coverage` for the standalone TSX report. Both `pnpm test` and `pnpm test:coverage` include the UI suite.
 
-Coverage runs produce independent reports for TypeScript (`coverage/index.html`) and TSX (`coverage/ui/index.html`). The initial TSX floor covers the settings and graph editor tests, with 2% lines and statements, 1.5% branches and 3% functions. Raise it as the suite grows. Electron end-to-end tests run separately and contribute to neither percentage.
+Coverage runs produce independent reports for TypeScript (`coverage/index.html`) and TSX (`coverage/ui/index.html`). The TSX suite covers plugin settings, graph editing, approval decisions and chat deletion. Its floors are defined in `vitest.ui.config.mts`. Raise them as the suite grows. Electron end-to-end tests run separately and contribute to neither percentage.

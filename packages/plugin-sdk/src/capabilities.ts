@@ -76,6 +76,8 @@ export type ExecutionBindIntent =
     };
 
 export interface ExecutionBinding {
+  /** Remove stored model payloads from this closed execution and retain operation tombstones. */
+  discardModelResults(): Promise<void>;
   readonly id: ExecutionId;
   observe(
     input: ExecutionObservationInput,
@@ -152,6 +154,8 @@ export interface PluginSkills {
 }
 
 export interface PluginWorkspace {
+  /** Drop the in-memory handle without removing files. Allocate again to reopen it. */
+  unload(sessionId: string): void;
   allocate(sessionId: string): {
     readonly sessionId: string;
     readonly rootPath: string;

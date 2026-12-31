@@ -85,7 +85,7 @@ Plugins do not import one another. They call commands on the kernel bus, or they
 
 ## Quickstart
 
-You need Node.js 22 or newer, from `engines.node` in the root `package.json`, and pnpm 12.0.0, from `packageManager`.
+For workspace development, use Node.js 24.15.0 or later in the 24.x line, or Node.js 26 or later, and pnpm 12.0.0. If your Node version falls outside these ranges, switch to Node 24 LTS before installing dependencies. The standalone public packages still support Node 22.
 
 Corepack runs that pinned pnpm without creating global symlinks in `/usr/local/bin`. You can instead install pnpm with `brew install pnpm` and call `pnpm` directly.
 

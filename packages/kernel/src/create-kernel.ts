@@ -280,6 +280,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     executions,
     tools,
     {
+      logError,
       canInvokeTools: (pluginId) => pluginId === "kernel.loop" ||
         plugins.hasPermission(pluginId, "tools.invoke"),
       profiles,
@@ -375,7 +376,6 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     if (!persistence.hasConfigStore()) {
       throw new Error("The selected config store did not install its provider");
     }
-    await executions.initialize();
     await modules?.initialize?.();
     await skills.initialize();
     assertStarting();
@@ -437,7 +437,7 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     }
   }
 
-  // Each step runs even if an earlier one threw, in the same order as before.
+  // Stop producers, then drain runs while model, tool and persistence plugins are still available.
   async function runTeardown(): Promise<void> {
     const errors: unknown[] = [];
     const step = async (action: () => unknown): Promise<void> => {
@@ -448,9 +448,9 @@ export function createKernel(options: CreateKernelOptions): Kernel {
       }
     };
 
-    await step(() => plugins.deactivateAll());
     for (const close of modules?.beforeLoopShutdown ?? []) await step(close);
     await step(() => loops.shutdown());
+    await step(() => plugins.deactivateAll());
     await step(() => interactions.cancelAll());
     for (const close of modules?.afterLoopShutdown ?? []) await step(close);
     await step(async () => {

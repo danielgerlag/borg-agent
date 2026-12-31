@@ -152,7 +152,6 @@ export async function createBotHarness(
   const executionSecurity = new ExecutionSecurityService(
     new StoreFacade(persistence),
   );
-  await executionSecurity.initialize();
 
   const executions: PluginExecutions = {
     bind: (intent) =>
@@ -272,6 +271,7 @@ export async function createBotHarness(
       archive: async () => unavailable("Skill archival"),
     },
     workspace: {
+      unload: (sessionId) => { workspaces.delete(sessionId); },
       allocate: (sessionId) => {
         const workspace = {
           sessionId,

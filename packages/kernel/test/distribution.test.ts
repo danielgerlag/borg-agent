@@ -1,4 +1,4 @@
-import { desktopModules } from "../../host-services/src";
+import { desktopModules } from "../../../distributions/desktop/host";
 import { modelOperationKeySchema } from "@borg-agent/contracts";
 import type { PluginContext } from "@borg-agent/plugin-sdk";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";

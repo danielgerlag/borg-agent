@@ -222,6 +222,8 @@ export { boundedProvenanceSchema, executionIdSchema, executionSecurityContextSch
 export type { ExecutionBindIntent } from "@borg-agent/plugin-sdk/capabilities";
 export type { ParentExecutionGrant } from "@borg-agent/plugin-sdk";
 export interface ExecutionBinding {
+    /** Remove stored model payloads from this closed execution and retain operation tombstones. */
+    discardModelResults(): Promise<void>;
     readonly id: ExecutionId;
     observe(input: ExecutionObservationInput): Promise<ExecutionSecuritySummary>;
     importDetachedResult(childExecutionId: ExecutionId): Promise<ExecutionSecuritySummary>;
@@ -238,7 +240,8 @@ export declare class ExecutionSecurityService {
     #private;
     readonly store: StoreFacade;
     constructor(store: StoreFacade);
-    initialize(): Promise<void>;
+    /** Explicit integrity check for maintenance. Normal startup resolves by ID or subject. */
+    auditStoredContexts(): Promise<void>;
     bind(ownerPluginIdCandidate: unknown, candidate: unknown, resultFlowCandidate: unknown): Promise<ExecutionBinding>;
     createParentGrant(input: {
         readonly parentExecutionId: ExecutionId;
@@ -419,6 +422,16 @@ import type { PromptAssembler } from "./prompt-assembler";
 import { ToolService } from "./tool-service";
 import type { WorkspaceService } from "./workspace-service";
 export interface LoopManagerOptions {
+    /** Maximum wait for owned execution cleanup and terminal event deliveries. */
+    readonly drainTimeoutMs?: number;
+    /** Host-wide limits. Bytes are measured as UTF-8 encoded JSON. */
+    readonly retention?: {
+        readonly maxCompletedRuns?: number;
+        readonly maxCompletedBytes?: number;
+        readonly maxEvents?: number;
+        readonly maxEventBytes?: number;
+    };
+    readonly logError?: (message: string, error: unknown) => void;
     readonly canInvokeTools?: (pluginId: string) => boolean;
     readonly profiles?: AgentProfiles | undefined;
     readonly prompts?: PromptAssembler;
@@ -437,12 +450,14 @@ export declare class LoopManager {
     start(candidate: LoopStartInput, ownerPluginId?: string, ownerSignal?: AbortSignal, toolInvocationAllowed?: boolean): Promise<LoopRunSnapshot>;
     get(runId: string, requesterPluginId?: string): LoopRunSnapshot | undefined;
     list(requesterPluginId?: string): readonly LoopRunSnapshot[];
+    /** Drop session content on workspace deletion, without losing unfinished cleanup. */
+    forgetSession(pluginId: string, sessionId: string): void;
     countLive(ownerPluginId?: string): number;
     cancel(runId: string, requesterPluginId?: string): boolean;
     pause(runId: string, requesterPluginId?: string): boolean;
     resume(runId: string, requesterPluginId?: string): boolean;
     cancelOwned(pluginId: string): Promise<void>;
-    shutdown(): void;
+    shutdown(): Promise<void>;
     subscribe(subscriber: (snapshot: LoopRunSnapshot) => void | Promise<void>): Disposable;
     subscribeRun(runId: string, requesterPluginId: string, subscriber: (event: LoopEvent) => void | Promise<void>): Disposable;
     /** Apply a host projection, including late usage for terminal runs. */
@@ -717,6 +732,8 @@ interface PreparedModelCall {
     readonly modelId: string;
     readonly egress: ProviderEgress;
 }
+/** Called only under the owning execution's lock after closure. */
+export declare function discardModelResults(store: StoreFacade, executionId: ExecutionId): Promise<void>;
 export declare class DurableModelCallJournal {
     #private;
     readonly store: StoreFacade;
@@ -1256,5 +1273,6 @@ export declare class WorkspaceService {
     readFile(ownerPluginId: string, sessionId: string, relativePath: string): Promise<WorkspacePreview>;
     importNativePaths(ownerPluginId: string, sessionId: string, nativePaths: readonly string[], destDir?: string): Promise<WorkspaceImportResult>;
     resolveNativePath(ownerPluginId: string, sessionId: string, relativePath: string): string;
+    unload(ownerPluginId: string, sessionId: string): void;
     release(ownerPluginId: string, sessionId: string): Promise<void>;
 }

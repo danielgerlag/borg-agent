@@ -24,10 +24,22 @@
     "@borg/plugin-secrets-dev": "workspace:*",
     "@borg/plugin-secrets-os": "workspace:*",
     "@borg/plugin-security-prompt-injection": "workspace:*",
-    "@borg/plugin-themes": "workspace:*"
+    "@borg/plugin-themes": "workspace:*",
+    "@borg/host-services": "workspace:*",
+    "@borg/plugin-loop-strategies": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "borg": {
+    "hostOnly": [
+      "@borg/plugin-loop-strategies"
+    ]
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./host": "./dist/host.js",
+    "./package.json": "./package.json"
   }
 }
