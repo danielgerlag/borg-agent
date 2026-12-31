@@ -412,6 +412,6 @@ export async function composeRuntime(options: {
       strategies: [react],
     },
   );
-  costs.subscribeRuns((event) => loops.reportUsage(event));
+  costs.subscribeRuns((event) => loops.reportUsage(event), (id) => loops.get(id));
   return { loops, personas, workspaces };
 }

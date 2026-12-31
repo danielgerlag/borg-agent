@@ -424,6 +424,13 @@ import type { WorkspaceService } from "./workspace-service";
 export interface LoopManagerOptions {
     /** Maximum wait for owned execution cleanup and terminal event deliveries. */
     readonly drainTimeoutMs?: number;
+    /** Host-wide limits. Bytes are measured as UTF-8 encoded JSON. */
+    readonly retention?: {
+        readonly maxCompletedRuns?: number;
+        readonly maxCompletedBytes?: number;
+        readonly maxEvents?: number;
+        readonly maxEventBytes?: number;
+    };
     readonly logError?: (message: string, error: unknown) => void;
     readonly canInvokeTools?: (pluginId: string) => boolean;
     readonly profiles?: AgentProfiles | undefined;
@@ -443,6 +450,8 @@ export declare class LoopManager {
     start(candidate: LoopStartInput, ownerPluginId?: string, ownerSignal?: AbortSignal, toolInvocationAllowed?: boolean): Promise<LoopRunSnapshot>;
     get(runId: string, requesterPluginId?: string): LoopRunSnapshot | undefined;
     list(requesterPluginId?: string): readonly LoopRunSnapshot[];
+    /** Drop session content on workspace deletion, without losing unfinished cleanup. */
+    forgetSession(pluginId: string, sessionId: string): void;
     countLive(ownerPluginId?: string): number;
     cancel(runId: string, requesterPluginId?: string): boolean;
     pause(runId: string, requesterPluginId?: string): boolean;

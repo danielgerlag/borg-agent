@@ -153,3 +153,13 @@ context.capability("borg.loopStrategies", "^1").register({
 The kernel passes approved content and a tool call count to `decide`. Return `"finish"` to release that answer, `"tools"` to dispatch the model's original calls under the run policy, or `{ observation }` to supply user-level feedback for another round. The kernel enforces the turn budget for all three paths.
 
 Select it using `strategyId` on a headless run or `loopStrategy` on a persona. The selected strategy can read discarded history, so install only trusted providers. Summary text and model hints are user content subject to normal scanning. Both `wrapModelCall` and `wrapToolCall` must await `next()` exactly once. The kernel keeps the original result or error, including scanner and approval denials. `afterTurn` runs after a completed round. Deactivation unregisters the strategy and cancels its live runs.
+
+## Loop retention and shutdown
+
+Active runs and runs awaiting execution close or tool cleanup remain available. By default each manager retains up to 128 finalized snapshots and 8 MiB of snapshot JSON, in finalization order. Event replay keeps the newest 256 events per run under shared limits of 4,096 events and 8 MiB. Set `LoopManagerOptions.retention` to change the host-wide limits. Sizes use UTF-8 JSON bytes. A zero limit disables that cache.
+
+A new subscriber replays the retained suffix and receives subsequent live events. An event larger than the entire budget reaches live subscribers and clears the previous replay suffix for that run. Snapshot eviction drops replay and subscriptions after already queued deliveries. An oversized snapshot is evicted immediately. After eviction, `get` returns `undefined`, `list` omits the run and `subscribeRun` rejects it. Late usage updates never recreate an evicted snapshot.
+
+Successful plugin workspace release drops that owner's retained session content and cancels queued deliveries. Runs still finalizing stay accessible until cleanup finishes, then leave without entering the cache. This policy concerns in-memory loop data. Durable execution and model journals have separate lifetimes.
+
+Kernel shutdown stops producers, cancels loops and waits for cleanup before deactivating persistence plugins. Standalone hosts must await `loops.shutdown()`. The default drain deadline is three seconds. On timeout shutdown reports a failure and skips subsequent durable close attempts once the manager has stopped. Inspect the kernel log for the affected run IDs.

@@ -20,7 +20,7 @@ export function codeModules(context: HostServiceContext): HostModules {
     capabilities: hostCapabilities({ personas, costs, http, sandbox, processes }),
     connect(loops, models) {
       subscriptions.push(models.subscribeUsage((usage) => costs.record(usage)));
-      subscriptions.push(costs.subscribeRuns((event) => loops.reportUsage(event)));
+      subscriptions.push(costs.subscribeRuns((event) => loops.reportUsage(event), (id) => loops.get(id)));
     },
     afterLoopShutdown: [
       () => processes.shutdown(),

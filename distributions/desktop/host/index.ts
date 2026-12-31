@@ -85,7 +85,7 @@ export function desktopModules(context: HostServiceContext): HostModules & Deskt
     },
     connect(loops, models) {
       usage = models.subscribeUsage((event) => costs.record(event));
-      projection = costs.subscribeRuns((event) => loops.reportUsage(event));
+      projection = costs.subscribeRuns((event) => loops.reportUsage(event), (id) => loops.get(id));
       createListener = () => new A2AService({ loops, personas, skills, workspaces, hostVersion });
     },
     start: () => a2a.start(),
