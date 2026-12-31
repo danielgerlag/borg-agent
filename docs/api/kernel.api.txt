@@ -238,7 +238,8 @@ export declare class ExecutionSecurityService {
     #private;
     readonly store: StoreFacade;
     constructor(store: StoreFacade);
-    initialize(): Promise<void>;
+    /** Explicit integrity check for maintenance. Normal startup resolves by ID or subject. */
+    auditStoredContexts(): Promise<void>;
     bind(ownerPluginIdCandidate: unknown, candidate: unknown, resultFlowCandidate: unknown): Promise<ExecutionBinding>;
     createParentGrant(input: {
         readonly parentExecutionId: ExecutionId;

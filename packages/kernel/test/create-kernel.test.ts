@@ -7,6 +7,7 @@ import {
   type BorgPluginManifest,
   type JsonValue,
   type StoreEntry,
+  type StorePage,
   type StoreTransactionOperation,
   z,
 } from "@borg-agent/plugin-sdk";
@@ -24,6 +25,7 @@ import { SchedulerCore } from "../../host-services/src/scheduler-core";
 import { TlsService } from "../../host-services/src/tls-service";
 import { WebSocketService } from "../../host-services/src/websocket-service";
 import {
+  ExecutionSecurityService, PersistenceRegistry, StoreFacade,
   InteractionService,
   LoopManager,
   createKernel,
@@ -54,9 +56,12 @@ class MemoryConfigStore implements ConfigStoreProvider {
   async listStore(
     namespace: string,
     prefix: string,
+    page?: StorePage,
   ): Promise<readonly StoreEntry[]> {
     return [...(this.values.get(namespace) ?? new Map()).entries()]
-      .filter(([key]) => key.startsWith(prefix))
+      .filter(([key]) => key.startsWith(prefix) && (!page?.after || key > page.after))
+      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .slice(0, page?.limit)
       .map(([key, value]) => ({ key, value }));
   }
 
@@ -129,7 +134,7 @@ function sourceFor(definition: {
   };
 }
 
-function memoryConfigSource(): PluginSource {
+function memoryConfigSource(provider = new MemoryConfigStore()): PluginSource {
   return sourceFor({
     id: "test.config",
     version: "0.1.0",
@@ -137,7 +142,7 @@ function memoryConfigSource(): PluginSource {
     permissions: [],
     contributes: { kinds: ["configStore"] },
     activate(context) {
-      context.capability("borg.persistence", "^1").registerConfigStore(new MemoryConfigStore());
+      context.capability("borg.persistence", "^1").registerConfigStore(provider);
     },
   });
 }
@@ -340,6 +345,47 @@ describe("createKernel", () => {
     await kernel.stop();
     expect(kernel.plugins.getActivePluginIds()).toEqual([]);
     await expect(kernel.stop()).resolves.toBeUndefined();
+  });
+
+  it("boots without listing historical executions and validates referenced contexts lazily", async () => {
+    dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-history-"));
+    const db = new MemoryConfigStore();
+    const registry = new PersistenceRegistry();
+    registry.registerConfigStore("test.config", db);
+    const service = new ExecutionSecurityService(new StoreFacade(registry));
+    const ids = [];
+    for (let i = 0; i < 260; i++) {
+      const binding = await service.bind("test.runs", {
+        mode: "root", classification: "internal", subject: { kind: "run", id: String(i) },
+        provenance: { kind: "plugin", id: "test.runs" },
+      }, "detached");
+      ids.push(binding.id);
+      if (i < 258) await binding.close({ outcome: "completed", reason: "done" });
+    }
+    const list = vi.spyOn(db, "listStore");
+    const get = vi.spyOn(db, "getStore");
+    kernel = createKernel({
+      plugins: [memoryConfigSource(db), memorySecretSource()],
+      host: { dataDirectory },
+      resolveSecretStore: async () => "test.secrets",
+    });
+    await kernel.start();
+    const namespace = "kernel.execution-security";
+    expect(list.mock.calls.filter(([ns]) => ns === namespace)).toHaveLength(0);
+    expect(get.mock.calls.filter(([ns]) => ns === namespace)).toHaveLength(0);
+    const restored = kernel.loops.executions;
+    const resumed = await restored.bind("test.runs", { mode: "resume", executionId: ids[258] }, "detached");
+    expect((await resumed.summary()).lifecycle.state).toBe("open");
+    expect((await restored.snapshot("test.runs", ids[0])).lifecycle.state).toBe("closed");
+    await restored.auditStoredContexts();
+    expect(list.mock.calls.filter(([ns]) => ns === namespace)).toHaveLength(3);
+    const values = db.values.get(namespace)!;
+    const key = `contexts/${ids[258]}`;
+    values.set(key, values.get(`contexts/${ids[259]}`)!);
+    await expect(resumed.summary()).rejects.toThrow(/key mismatch/);
+    values.set(key, {});
+    await expect(resumed.summary()).rejects.toThrow();
+    await expect(restored.auditStoredContexts()).rejects.toThrow();
   });
 
   it("rejects a second start() while the kernel is started", async () => {

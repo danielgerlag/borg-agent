@@ -152,7 +152,6 @@ export async function createBotHarness(
   const executionSecurity = new ExecutionSecurityService(
     new StoreFacade(persistence),
   );
-  await executionSecurity.initialize();
 
   const executions: PluginExecutions = {
     bind: (intent) =>

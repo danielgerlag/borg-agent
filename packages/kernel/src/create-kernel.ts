@@ -375,7 +375,6 @@ export function createKernel(options: CreateKernelOptions): Kernel {
     if (!persistence.hasConfigStore()) {
       throw new Error("The selected config store did not install its provider");
     }
-    await executions.initialize();
     await modules?.initialize?.();
     await skills.initialize();
     assertStarting();

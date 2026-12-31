@@ -40,7 +40,6 @@ async function createA2ARuntime(options?: {
   const runtime = createSecurityRuntime({
     fallbackPreferences: ["borg.mock-llm:mock:scripted"],
   });
-  await runtime.executions.initialize();
   const personas = new PersonaService(runtime.store);
   await personas.initialize();
   const loops = new LoopManager(
@@ -251,7 +250,6 @@ describe("A2AService", () => {
     const security = createSecurityRuntime({
       fallbackPreferences: ["borg.mock-llm:mock:scripted"],
     });
-    await security.executions.initialize();
     const personas = new PersonaService(security.store);
     await personas.initialize();
     const root = await mkdtemp(path.join(os.tmpdir(), "borg-a2a-"));

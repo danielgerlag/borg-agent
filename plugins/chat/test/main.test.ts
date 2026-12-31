@@ -283,14 +283,11 @@ function createChatHarnessContext(
   );
   const storeFacade = new StoreFacade(persistence);
   const executionSecurity = new ExecutionSecurityService(storeFacade);
-  const executionsReady = executionSecurity.initialize();
   const executions: PluginExecutions = {
     bind: async (intent) => {
-      await executionsReady;
       return executionSecurity.bind(CHAT_PLUGIN_ID, intent, "detached");
     },
     grant: async (executionId) => {
-      await executionsReady;
       await executionSecurity.snapshot(CHAT_PLUGIN_ID, executionId);
       return executionSecurity.createParentGrant({
         parentExecutionId: executionId,
@@ -595,7 +592,6 @@ function createChatHarnessContext(
       payload: EventPayload<TEvent>,
     ) => bus.emit(event, payload),
     executionSnapshot: async (executionId: ExecutionId) => {
-      await executionsReady;
       return executionSecurity.snapshot(CHAT_PLUGIN_ID, executionId);
     },
   };

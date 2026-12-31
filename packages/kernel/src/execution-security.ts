@@ -230,14 +230,24 @@ export class ExecutionSecurityService {
 
   constructor(readonly store: StoreFacade) {}
 
-  async initialize(): Promise<void> {
-    const entries = await this.store.list(
-      STORE_NAMESPACE,
-      CONTEXT_PREFIX,
-    );
-    for (const entry of entries) {
-      executionSecurityContextSchema.parse(entry.value);
+  /** Explicit integrity check for maintenance. Normal startup resolves by ID or subject. */
+  async auditStoredContexts(): Promise<void> {
+    let after: string | undefined;
+    const limit = 128;
+    for (;;) {
+      const entries = await this.store.list(STORE_NAMESPACE, CONTEXT_PREFIX, {
+        limit, ...(after ? { after } : {}),
+      });
+      for (const entry of entries) this.#parseContext(entry.key, entry.value);
+      if (entries.length < limit) return;
+      after = entries[entries.length - 1]!.key;
     }
+  }
+
+  #parseContext(key: string, value: unknown): ExecutionSecurityContext {
+    const context = executionSecurityContextSchema.parse(value);
+    if (contextKey(context.id) !== key) throw new Error("Execution context key mismatch");
+    return context;
   }
 
   async bind(
@@ -747,7 +757,7 @@ export class ExecutionSecurityService {
     if (value === undefined) {
       throw new Error(`Execution ${executionId} does not exist`);
     }
-    return executionSecurityContextSchema.parse(value);
+    return this.#parseContext(contextKey(executionId), value);
   }
 
   #binding(
