@@ -13,6 +13,8 @@ import {
 } from "@borg-agent/plugin-sdk";
 import type { ConfigStoreProvider, SecretStoreProvider } from "@borg-agent/plugin-sdk/capabilities";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import a2aPlugin from "../../../plugins/a2a/src/main";
+import a2aManifest from "../../../plugins/a2a/borg.plugin.json";
 import {
   A2AService,
   CommunicationService,
@@ -172,6 +174,134 @@ describe("createKernel", () => {
       rmSync(dataDirectory, { recursive: true, force: true });
       dataDirectory = undefined;
     }
+  });
+
+  describe("desktop A2A listener ownership", () => {
+    function gate() {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => { resolve = done; });
+      return { promise, resolve };
+    }
+
+    function fixture(enabled: boolean, fail = false) {
+      dataDirectory = mkdtempSync(path.join(os.tmpdir(), "borg-a2a-host-"));
+      const store = new MemoryConfigStore();
+      const owner = a2aPlugin.id;
+      store.configs.set(PLUGIN_ENABLEMENT_NAMESPACE, { [owner]: enabled });
+      store.configs.set(owner, { enabled: true, port: 8765 });
+      const apply = vi.spyOn(A2AService.prototype, "applyConfig").mockResolvedValue(undefined);
+      const close = vi.spyOn(A2AService.prototype, "close").mockResolvedValue(undefined);
+      kernel = createKernel({
+        plugins: [memoryConfigSource(store), memorySecretSource(), {
+          manifest: a2aManifest,
+          loadMain: async () => fail ? {
+            ...a2aPlugin,
+            activate() { throw new Error("activation failed"); },
+          } : a2aPlugin,
+        }],
+        modules: desktopModules,
+        host: { dataDirectory },
+        resolveSecretStore: async () => "test.secrets",
+      });
+      const watch = kernel.config.watch.bind(kernel.config);
+      const watchers = new Set<unknown>();
+      vi.spyOn(kernel.config, "watch").mockImplementation((id, listener) => {
+        const disposable = watch(id, listener);
+        if (id !== owner) return disposable;
+        watchers.add(listener);
+        return { dispose() {
+          watchers.delete(listener);
+          return disposable.dispose();
+        } };
+      });
+      return { app: kernel, owner, apply, close, watchers, store };
+    }
+
+    it.each([true, false])("starts with enabled=%s and applies current config once per activation", async (enabled) => {
+      const { app, owner, apply, close, watchers } = fixture(enabled);
+      await app.start();
+      expect(watchers.size).toBe(Number(enabled));
+      expect(apply).toHaveBeenCalledTimes(Number(enabled));
+      await app.plugins.setEnabled(owner, true);
+      expect(watchers.size).toBe(1);
+      expect(apply).toHaveBeenCalledExactlyOnceWith({ enabled: true, port: 8765 });
+      await app.config.update(owner, { port: 9012 });
+      expect(apply).toHaveBeenCalledTimes(2);
+      expect(apply).toHaveBeenLastCalledWith({ enabled: true, port: 9012 });
+      await app.plugins.setEnabled(owner, false);
+      expect(watchers.size).toBe(0);
+      expect(close).toHaveBeenCalledOnce();
+      await app.plugins.setEnabled(owner, true);
+      expect(watchers.size).toBe(1);
+      expect(apply).toHaveBeenCalledTimes(3);
+      expect(apply).toHaveBeenLastCalledWith({ enabled: true, port: 9012 });
+      expect(apply.mock.contexts[2]).not.toBe(apply.mock.contexts[0]);
+      await app.stop();
+      expect(watchers.size).toBe(0);
+      expect(close).toHaveBeenCalledTimes(2);
+    });
+
+    it("retires queued changes, drains an active update and awaits close before re-enabling", async () => {
+      const { app, owner, apply, close, watchers, store } = fixture(true);
+      await app.start();
+      const draining = gate();
+      const closing = gate();
+      apply.mockReturnValueOnce(draining.promise);
+      close.mockReturnValueOnce(closing.promise);
+      const first = app.config.update(owner, { port: 9013 });
+      await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
+      const queued = app.config.update(owner, { port: 9014 });
+      await vi.waitFor(() => expect(store.configs.get(owner)).toMatchObject({ port: 9014 }));
+      const disable = app.plugins.setEnabled(owner, false);
+      const enable = app.plugins.setEnabled(owner, true);
+      await vi.waitFor(() => expect(watchers.size).toBe(0));
+      expect(close).not.toHaveBeenCalled();
+      draining.resolve();
+      await Promise.all([first, queued]);
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(apply).toHaveBeenCalledTimes(2);
+      expect(watchers.size).toBe(0);
+      closing.resolve();
+      await Promise.all([disable, enable]);
+      expect(watchers.size).toBe(1);
+      expect(apply).toHaveBeenCalledTimes(3);
+      expect(apply).toHaveBeenLastCalledWith({ enabled: true, port: 9014 });
+      expect(close.mock.contexts[0]).toBe(apply.mock.contexts[1]);
+      expect(close.mock.contexts[0]).not.toBe(apply.mock.contexts[2]);
+    });
+
+    it("closes an uncommitted activation without starting the listener", async () => {
+      const { app, owner, apply, close, watchers } = fixture(false, true);
+      await app.start();
+      const closing = gate();
+      close.mockReturnValueOnce(closing.promise);
+      const finished = vi.fn();
+      const enabling = app.plugins.setEnabled(owner, true).catch(finished);
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(finished).not.toHaveBeenCalled();
+      closing.resolve();
+      await enabling;
+      expect(finished).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("activation failed") }));
+      expect(apply).not.toHaveBeenCalled();
+      expect(watchers.size).toBe(0);
+      await app.stop();
+      expect(close).toHaveBeenCalledOnce();
+    });
+
+    it("awaits listener closure during kernel shutdown", async () => {
+      const { app, close, watchers } = fixture(true);
+      await app.start();
+      const closing = gate();
+      close.mockReturnValueOnce(closing.promise);
+      const stopped = vi.fn();
+      const stopping = app.stop().then(stopped);
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(stopped).not.toHaveBeenCalled();
+      expect(watchers.size).toBe(0);
+      closing.resolve();
+      await stopping;
+      expect(stopped).toHaveBeenCalledOnce();
+    });
   });
 
   it("boots headless in plain Node, runs a tool call through the loop, and stops cleanly", async () => {
@@ -495,7 +625,6 @@ describe("createKernel", () => {
       .mockRejectedValueOnce(processFailure);
     const steps = [
       deactivateAll,
-      vi.spyOn(A2AService.prototype, "close"),
       vi.spyOn(SchedulerCore.prototype, "shutdown"),
       vi.spyOn(LoopManager.prototype, "shutdown"),
       vi.spyOn(InteractionService.prototype, "cancelAll"),
