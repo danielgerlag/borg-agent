@@ -237,26 +237,21 @@ export default definePlugin({
       throw failure;
     };
 
+    // Claim the whole batch synchronously. Nested claims only run from a
+    // parent to its direct children, never from a child back to a parent.
     const enqueue = async <T>(
-      sessionId: string,
+      ids: string | readonly string[],
       operation: () => Promise<T>,
     ): Promise<T> => {
-      const previous = queues.get(sessionId) ?? Promise.resolve();
-      let result: T | undefined;
-      const pending = previous.then(async () => {
-        result = await operation();
-      });
-      const tail = pending.then(
-        () => undefined,
-        () => undefined,
-      );
-      queues.set(sessionId, tail);
+      const keys = typeof ids === "string" ? [ids] : [...new Set(ids)].sort();
+      const pending = Promise.all(keys.map((key) => queues.get(key))).then(operation);
+      const tail = pending.then(() => undefined, () => undefined);
+      for (const key of keys) queues.set(key, tail);
       try {
-        await pending;
-        return result as T;
+        return await pending;
       } finally {
-        if (queues.get(sessionId) === tail) {
-          queues.delete(sessionId);
+        for (const key of keys) {
+          if (queues.get(key) === tail) queues.delete(key);
         }
       }
     };
@@ -905,7 +900,9 @@ export default definePlugin({
       });
 
     context.bus.handle(chatCreateSession, async (input) => {
-      const sessionId = await createSession(input);
+      const sessionId = input.parentSessionId
+        ? await enqueue(input.parentSessionId, () => createSession(input))
+        : await createSession(input);
       let startError: string | undefined;
       const initialMessage = input.initialMessage;
       if (initialMessage) {
@@ -961,37 +958,46 @@ export default definePlugin({
           return { deleted: false };
         }
         const document = record.document;
-        const children = [...records.values()].filter(
-          ({ document: child }) =>
-            child.session.parentSessionId === sessionId,
-        );
-        const detachedChildren = children.map((child) => ({
-          ...child,
-          document: chatDocumentSchema.parse({
-            ...child.document,
-            session: {
-              ...child.document.session,
-              parentSessionId: undefined,
-              updatedAt: new Date().toISOString(),
-            },
-          }),
-        }));
-        await context.store.transaction([
-          { type: "delete", key: `sessions/${sessionId}` },
-          ...detachedChildren.map((child) => ({
-            type: "set" as const,
-            key: `sessions/${child.document.session.id}`,
-            value: asJsonValue({
-              version: 2,
-              document: child.document,
-              security: child.security,
+        const childIds = [...records.values()]
+          .filter(({ document }) => document.session.parentSessionId === sessionId)
+          .map(({ document }) => document.session.id);
+        await enqueue(childIds, async () => {
+          // Child completion or deletion may have won its queue while we waited.
+          const children = childIds.flatMap((id) => {
+            const child = records.get(id);
+            return child?.document.session.parentSessionId === sessionId ? [child] : [];
+          });
+          const detachedChildren = children.map((child) => ({
+            ...child,
+            document: chatDocumentSchema.parse({
+              ...child.document,
+              session: {
+                ...child.document.session,
+                parentSessionId: undefined,
+                updatedAt: new Date().toISOString(),
+              },
             }),
-          })),
-        ]);
-        for (const child of detachedChildren) {
-          records.set(child.document.session.id, child);
-        }
-        records.delete(sessionId);
+          }));
+          await context.store.transaction([
+            { type: "delete", key: `sessions/${sessionId}` },
+            ...detachedChildren.map((child) => ({
+              type: "set" as const,
+              key: `sessions/${child.document.session.id}`,
+              value: asJsonValue({
+                version: 2,
+                document: child.document,
+                security: child.security,
+              }),
+            })),
+          ]);
+          for (const child of detachedChildren) {
+            records.set(child.document.session.id, child);
+          }
+          records.delete(sessionId);
+          for (const child of detachedChildren) {
+            await publishSession(child.document);
+          }
+        });
         const runId = document.session.activeRunId;
         if (runId) {
           context.loops.cancel(runId);
@@ -1015,9 +1021,6 @@ export default definePlugin({
               reason: `Chat session ${sessionId} was deleted`,
             });
           }
-        }
-        for (const child of detachedChildren) {
-          await publishSession(child.document);
         }
         await context.capability("borg.workspace", "^1").release(sessionId).catch((error: unknown) => {
           context.logger.warn(
@@ -1073,26 +1076,28 @@ export default definePlugin({
             };
           } catch (error) {
             try {
-              await context.store.delete(`sessions/${childSessionId}`);
-              const child = records.get(childSessionId);
-              records.delete(childSessionId);
-              if (child) {
-                const execution = await context.capability("borg.executions", "^1").bind({
-                  mode: "resume",
-                  executionId: child.security.headExecutionId,
-                });
-                if ((await execution.summary()).lifecycle.state === "open") {
-                  await execution.close({
-                    outcome: "deleted",
-                    reason: `Child chat ${childSessionId} was rolled back`,
+              await enqueue(childSessionId, async () => {
+                await context.store.delete(`sessions/${childSessionId}`);
+                const child = records.get(childSessionId);
+                records.delete(childSessionId);
+                if (child) {
+                  const execution = await context.capability("borg.executions", "^1").bind({
+                    mode: "resume",
+                    executionId: child.security.headExecutionId,
                   });
+                  if ((await execution.summary()).lifecycle.state === "open") {
+                    await execution.close({
+                      outcome: "deleted",
+                      reason: `Child chat ${childSessionId} was rolled back`,
+                    });
+                  }
                 }
-              }
-              await context.capability("borg.workspace", "^1")
-                .release(childSessionId)
-                .catch(() => undefined);
-              await context.bus.emit(chatSessionDeleted, {
-                sessionId: childSessionId,
+                await context.capability("borg.workspace", "^1")
+                  .release(childSessionId)
+                  .catch(() => undefined);
+                await context.bus.emit(chatSessionDeleted, {
+                  sessionId: childSessionId,
+                });
               });
             } catch (cleanupError) {
               throw new AggregateError(
