@@ -121,4 +121,4 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope wh
 
 Place Solid component tests in `test/**/*.test.tsx` alongside the owning app, package, distribution or plugin. After building, run `pnpm test:ui` for jsdom tests or `pnpm test:ui --coverage` for the standalone TSX report. Both `pnpm test` and `pnpm test:coverage` include the UI suite.
 
-Coverage runs produce independent reports for TypeScript (`coverage/index.html`) and TSX (`coverage/ui/index.html`). The initial TSX floor covers the settings and graph editor tests, with 2% lines and statements, 1.5% branches and 3% functions. Raise it as the suite grows. Electron end-to-end tests run separately and contribute to neither percentage.
+Coverage runs produce independent reports for TypeScript (`coverage/index.html`) and TSX (`coverage/ui/index.html`). The TSX suite covers plugin settings, graph editing, approval decisions and chat deletion. Its floors are defined in `vitest.ui.config.mts`. Raise them as the suite grows. Electron end-to-end tests run separately and contribute to neither percentage.

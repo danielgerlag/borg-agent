@@ -9,7 +9,7 @@ export default defineConfig({
     coverage: {
       include: ["{apps,packages,plugins,distributions}/**/src/**/*.tsx"],
       reportsDirectory: "coverage/ui",
-      thresholds: { statements: 2, branches: 1.5, functions: 3, lines: 2 },
+      thresholds: { statements: 9, branches: 6, functions: 10, lines: 9 },
       reporter: ["text", "html"],
     },
   },
