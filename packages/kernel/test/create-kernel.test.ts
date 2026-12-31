@@ -20,12 +20,8 @@ import {
   CommunicationService,
   ProcessSupervisor,
   desktopModules,
-} from "../../host-services/src";
-import { NetworkService } from "../../host-services/src/network-service";
-import { OAuthService } from "../../host-services/src/oauth-service";
-import { SchedulerCore } from "../../host-services/src/scheduler-core";
-import { TlsService } from "../../host-services/src/tls-service";
-import { WebSocketService } from "../../host-services/src/websocket-service";
+} from "../../../distributions/desktop/host";
+import { NetworkService, OAuthService, SchedulerCore, TlsService, WebSocketService } from "../../host-services";
 import {
   ExecutionSecurityService, PersistenceRegistry, StoreFacade,
   InteractionService,

@@ -172,9 +172,6 @@ importers:
       '@borg/distribution-print-bench':
         specifier: workspace:*
         version: link:../../distributions/print-bench
-      '@borg/host-services':
-        specifier: workspace:*
-        version: link:../../packages/host-services
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -224,6 +221,9 @@ importers:
       '@borg/plugin-context-map':
         specifier: workspace:*
         version: link:../../plugins/context-map
+      '@borg/plugin-loop-strategies':
+        specifier: workspace:*
+        version: link:../../plugins/loop-strategies
       '@borg/plugin-mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
@@ -236,6 +236,12 @@ importers:
       '@borg/plugin-ollama':
         specifier: workspace:*
         version: link:../../plugins/ollama
+      '@borg/plugin-personas':
+        specifier: workspace:*
+        version: link:../../plugins/personas
+      '@borg/plugin-sandbox':
+        specifier: workspace:*
+        version: link:../../plugins/sandbox
       '@borg/plugin-secrets-dev':
         specifier: workspace:*
         version: link:../../plugins/secrets-dev
@@ -278,12 +284,18 @@ importers:
       '@borg/plugin-channel-slack':
         specifier: workspace:*
         version: link:../../plugins/channel-slack
+      '@borg/plugin-channels':
+        specifier: workspace:*
+        version: link:../../plugins/channels
       '@borg/plugin-config-sqlite':
         specifier: workspace:*
         version: link:../../plugins/config-sqlite
       '@borg/plugin-feedback':
         specifier: workspace:*
         version: link:../../plugins/feedback
+      '@borg/plugin-loop-strategies':
+        specifier: workspace:*
+        version: link:../../plugins/loop-strategies
       '@borg/plugin-memory-knowledge':
         specifier: workspace:*
         version: link:../../plugins/memory-knowledge
@@ -293,6 +305,9 @@ importers:
       '@borg/plugin-ollama':
         specifier: workspace:*
         version: link:../../plugins/ollama
+      '@borg/plugin-personas':
+        specifier: workspace:*
+        version: link:../../plugins/personas
       '@borg/plugin-search-tavily':
         specifier: workspace:*
         version: link:../../plugins/search-tavily
@@ -305,6 +320,12 @@ importers:
       '@borg-agent/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@borg-agent/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../../packages/host-services
       '@borg/plugin-a2a':
         specifier: workspace:*
         version: link:../../plugins/a2a
@@ -335,6 +356,9 @@ importers:
       '@borg/plugin-channel-slack':
         specifier: workspace:*
         version: link:../../plugins/channel-slack
+      '@borg/plugin-channels':
+        specifier: workspace:*
+        version: link:../../plugins/channels
       '@borg/plugin-chat':
         specifier: workspace:*
         version: link:../../plugins/chat
@@ -359,6 +383,9 @@ importers:
       '@borg/plugin-hello':
         specifier: workspace:*
         version: link:../../plugins/hello
+      '@borg/plugin-loop-strategies':
+        specifier: workspace:*
+        version: link:../../plugins/loop-strategies
       '@borg/plugin-mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
@@ -386,6 +413,9 @@ importers:
       '@borg/plugin-remote':
         specifier: workspace:*
         version: link:../../plugins/remote
+      '@borg/plugin-sandbox':
+        specifier: workspace:*
+        version: link:../../plugins/sandbox
       '@borg/plugin-search-brave':
         specifier: workspace:*
         version: link:../../plugins/search-brave
@@ -470,9 +500,6 @@ importers:
       '@borg/harness':
         specifier: workspace:*
         version: link:../../packages/harness
-      '@borg/host-services':
-        specifier: workspace:*
-        version: link:../../packages/host-services
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -497,9 +524,6 @@ importers:
       '@borg/harness':
         specifier: workspace:*
         version: link:../../packages/harness
-      '@borg/host-services':
-        specifier: workspace:*
-        version: link:../../packages/host-services
       '@borg/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -531,6 +555,9 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
+      '@borg/host-services':
+        specifier: workspace:*
+        version: link:../host-services
       '@borg/plugin-anthropic':
         specifier: workspace:*
         version: link:../../plugins/anthropic
@@ -546,6 +573,9 @@ importers:
       '@borg/plugin-feedback':
         specifier: workspace:*
         version: link:../../plugins/feedback
+      '@borg/plugin-loop-strategies':
+        specifier: workspace:*
+        version: link:../../plugins/loop-strategies
       '@borg/plugin-mock-llm':
         specifier: workspace:*
         version: link:../../plugins/mock-llm
@@ -585,27 +615,6 @@ importers:
       '@borg-agent/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
-      '@borg/plugin-a2a':
-        specifier: workspace:*
-        version: link:../../plugins/a2a
-      '@borg/plugin-channels':
-        specifier: workspace:*
-        version: link:../../plugins/channels
-      '@borg/plugin-graphs':
-        specifier: workspace:*
-        version: link:../../plugins/graphs
-      '@borg/plugin-loop-strategies':
-        specifier: workspace:*
-        version: link:../../plugins/loop-strategies
-      '@borg/plugin-personas':
-        specifier: workspace:*
-        version: link:../../plugins/personas
-      '@borg/plugin-sandbox':
-        specifier: workspace:*
-        version: link:../../plugins/sandbox
-      '@borg/plugin-usage':
-        specifier: workspace:*
-        version: link:../../plugins/usage
 
   packages/isolated-plugins:
     dependencies:

@@ -5,6 +5,7 @@
   "license": "MIT",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
+  "files": ["dist"],
   "exports": {
     ".": "./dist/src/index.js",
     "./host": "./dist/host/index.js",
@@ -24,11 +25,21 @@
     "@borg/plugin-tools-core": "workspace:*",
     "@borg/plugin-mcp": "workspace:*",
     "@borg/plugin-context-map": "workspace:*",
-    "@borg/plugin-usage": "workspace:*"
+    "@borg/plugin-usage": "workspace:*",
+    "@borg/plugin-sandbox": "workspace:*",
+    "@borg/plugin-loop-strategies": "workspace:*",
+    "@borg/plugin-personas": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/host/cli.js"
+  },
+  "borg": {
+    "hostOnly": [
+      "@borg/plugin-sandbox",
+      "@borg/plugin-loop-strategies",
+      "@borg/plugin-personas"
+    ]
   }
 }

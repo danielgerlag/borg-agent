@@ -1,4 +1,4 @@
-import { createDesktopKernel, type DesktopKernel } from "@borg/host-services";
+import { createDesktopKernel, type DesktopKernel } from "@borg/distribution-desktop/host";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {

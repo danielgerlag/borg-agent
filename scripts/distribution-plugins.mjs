@@ -10,6 +10,7 @@ function pluginPackages(ownerPath, owner = readJson(ownerPath)) {
   const resolve = createRequire(ownerPath).resolve;
   const plugins = [];
   for (const name of Object.keys(owner.dependencies ?? {})) {
+    if (owner.borg?.hostOnly?.includes(name)) continue;
     if (!name.startsWith("@borg/plugin-") && !name.startsWith("@borg/example-")) continue;
 
     const manifestPath = resolve(`${name}/borg.plugin.json`);

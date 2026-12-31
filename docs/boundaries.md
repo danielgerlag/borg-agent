@@ -27,6 +27,10 @@ node scripts/check-native-form-controls.mjs
 
 **Contracts root.** Every `packages/contracts` export other than `.` must point at `./dist/<name>.js`. The import graph from `packages/contracts/src/index.ts` must not reach `packages/contracts/src/<name>.ts` for any of those subpaths. The subpaths are `./calendar`, `./connector-accounts`, `./contacts`, `./drive`, and `./web-search`.
 
+**Host composition.** Keep distribution definitions in `src` and choose concrete services in `host`. Declare service packages in that host's production dependencies. Use the `borg.hostOnly` array in its package manifest for dependencies used exclusively through a trusted `/service` export. Both the generated desktop registry and the headless plugin loader skip those entries. A package used for both a service and an activated plugin belongs in dependencies alone.
+
+The dependency tests in `packages/host-services/test` walk production dependencies for every distribution, including the example harness. After `pnpm build`, run `pnpm verify:headless` to stage Code and Inbox outside the workspace and exercise their offline scenarios. `pnpm verify:deploy` runs these checks followed by the Electron smoke test.
+
 **Bus definitions.** `defineCommand(` and `defineEvent(` are allowed in `packages/contracts/src`, in `plugins/*/src/contract.ts`, and in three kernel tests that build throwaway definitions: `packages/kernel/test/command-event-bus.test.ts`, `packages/kernel/test/execution-handoff.test.ts`, and `packages/kernel/test/plugin-manager.test.ts`. Any other call under `apps`, `distributions`, `packages`, `plugins`, or `tests` fails. The scan skips `node_modules`, `dist`, and `.d.ts` files.
 
 **Plugin sources.**

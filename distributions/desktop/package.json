@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
   "files": [
     "dist"
   ],
@@ -45,10 +45,27 @@
     "@borg/plugin-themes": "workspace:*",
     "@borg/plugin-tools-core": "workspace:*",
     "@borg/plugin-tools-echo": "workspace:*",
-    "@borg/plugin-usage": "workspace:*"
+    "@borg/plugin-usage": "workspace:*",
+    "@borg/host-services": "workspace:*",
+    "@borg-agent/plugin-sdk": "workspace:*",
+    "@borg/plugin-channels": "workspace:*",
+    "@borg/plugin-sandbox": "workspace:*",
+    "@borg/plugin-loop-strategies": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "borg": {
+    "hostOnly": [
+      "@borg/plugin-channels",
+      "@borg/plugin-sandbox",
+      "@borg/plugin-loop-strategies"
+    ]
+  },
+  "exports": {
+    ".": "./dist/src/index.js",
+    "./host": "./dist/host/index.js",
+    "./package.json": "./package.json"
   }
 }

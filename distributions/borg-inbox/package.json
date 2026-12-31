@@ -5,6 +5,7 @@
   "license": "MIT",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
+  "files": ["dist"],
   "exports": {
     ".": "./dist/src/index.js",
     "./host": "./dist/host/index.js",
@@ -26,10 +27,20 @@
     "@borg/plugin-channel-mock": "workspace:*",
     "@borg/plugin-search-tavily": "workspace:*",
     "@borg/plugin-feedback": "workspace:*",
-    "@borg/plugin-bots": "workspace:*"
+    "@borg/plugin-bots": "workspace:*",
+    "@borg/plugin-channels": "workspace:*",
+    "@borg/plugin-loop-strategies": "workspace:*",
+    "@borg/plugin-personas": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "borg": {
+    "hostOnly": [
+      "@borg/plugin-channels",
+      "@borg/plugin-loop-strategies",
+      "@borg/plugin-personas"
+    ]
   }
 }

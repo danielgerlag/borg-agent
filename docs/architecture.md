@@ -148,7 +148,7 @@ Later bundled plugins get one directory each under `plugins/`. A plugin package 
 
 ## What the host keeps
 
-The table covers both kernel services and adapters selected by the desktop. The desktop composition root is `packages/host-services/src/index.ts`. The channels, sandbox, graph, usage, A2A, persona and loop strategy packages expose trusted provider entry points. The desktop host also supplies network brokers and the scheduler. The kernel depends only on the interfaces in `packages/kernel/src/host-services.ts`.
+The table covers both kernel services and adapters selected by the desktop. Desktop, Borg Code and Borg Inbox select their services under `distributions/<name>/host`. The example harness uses `packages/harness/src/host.ts`. Shared brokers and permission wrappers live in `packages/host-services`, which has no plugin dependencies. The channels, sandbox, graph, usage, A2A, persona and loop strategy packages expose trusted provider entry points. The desktop host also supplies network brokers and the scheduler. The kernel depends only on the interfaces in `packages/kernel/src/host-services.ts`.
 
 | Module | Responsibility | Explicitly not responsible for |
 |---|---|---|

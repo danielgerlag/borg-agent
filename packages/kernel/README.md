@@ -36,7 +36,7 @@ interface Kernel {
 }
 ```
 
-A headless kernel can run loops without optional services. The desktop app uses `createDesktopKernel` from the private workspace package `@borg/host-services`. It adds persona management and cost queries for desktop IPC. The kernel sees only the optional read-only `profiles` interface and emits usage events through `models.subscribeUsage`.
+A headless kernel can run loops without optional services. The desktop app uses `createDesktopKernel` from the private workspace entry point `@borg/distribution-desktop/host`. It adds persona management and cost queries for desktop IPC. The kernel sees only the optional read-only `profiles` interface and emits usage events through `models.subscribeUsage`.
 
 A host can install a subset of providers. In this workspace, `modules: () => ({ capabilities: hostCapabilities({ sandbox: mySandbox }) })` installs only a sandbox provider. For a custom adapter, implement `CapabilityProvider.bind(scope)`. Check each method's permission through `scope.assertPermission`, use the supplied plugin ID for ownership and cancel work on `scope.signal`. The kernel checks permissions and versions at lookup. Missing services raise `CapabilityError` with code `unavailable`. The host can release resources by plugin ID on activation failure or deactivation.
 
