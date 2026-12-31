@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 22 or newer. CI runs Node 24.
+- Use Node.js 24.15.0 or newer in the 24.x line, or Node.js 26 or newer. Linux CI runs the minimum development version including the UI suite. macOS CI runs current Node 24. The isolated candidate is also executed on Node 22.0.0, the public runtime floor.
 - pnpm 12.0.0. The version is pinned in the root `package.json` under `packageManager`. Run it through Corepack (`corepack pnpm ...`) or through npm (`npx --yes pnpm@12.0.0 ...`). The commands below say `pnpm` for short.
 
 ## Install
