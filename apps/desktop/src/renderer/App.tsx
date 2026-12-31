@@ -37,6 +37,7 @@ import {
   type JSX,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { ApprovalActions } from "./approval-actions";
 import { PluginsSettings } from "./plugins-settings";
 import { groupSettingsPages } from "./settings-groups";
 
@@ -353,7 +354,7 @@ export const App: Component<AppProps> = (props) => {
             class="fixed inset-0 z-40 grid place-items-center bg-black/70 p-5 backdrop-blur-sm"
             data-testid="interaction-overlay"
           >
-            <section class="w-full max-w-lg rounded-3xl border border-[var(--border-strong)] bg-[var(--panel)] p-6 shadow-2xl">
+            <section role="dialog" aria-modal="true" aria-labelledby="interaction-title" class="w-full max-w-lg rounded-3xl border border-[var(--border-strong)] bg-[var(--panel)] p-6 shadow-2xl">
               <Show when={props.pendingInteractions.length > 1}>
                 <div
                   class="mb-5 flex gap-2 overflow-x-auto border-b border-[var(--border)] pb-4"
@@ -377,7 +378,7 @@ export const App: Component<AppProps> = (props) => {
                   ? "Your input is needed"
                   : "Review requested"}
               </p>
-              <h2 class="mt-2 text-xl font-semibold">{interaction.title}</h2>
+              <h2 id="interaction-title" class="mt-2 text-xl font-semibold">{interaction.title}</h2>
               <p class="mt-3 text-sm leading-6 text-[var(--text-muted)]">
                 {interaction.prompt}
               </p>
@@ -393,67 +394,7 @@ export const App: Component<AppProps> = (props) => {
                       </p>
                     }
                   >
-                    <div class="mt-6 grid grid-cols-2 gap-3">
-                      <Button
-                        type="button"
-                        variant="danger"
-                        onClick={() =>
-                          void props.respondToInteraction(interaction.id, {
-                            kind: "approval",
-                            decision: "deny",
-                          })
-                        }
-                        data-testid="interaction-deny"
-                      >
-                        Not now
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={() =>
-                          void props.respondToInteraction(interaction.id, {
-                            kind: "approval",
-                            decision: "allow",
-                            duration: "once",
-                          })
-                        }
-                        data-testid="interaction-allow"
-                      >
-                        Approve once
-                      </Button>
-                    </div>
-                    <Show when={interaction.kind === "tool_approval"}>
-                      <div class="mt-3 grid grid-cols-2 gap-3">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={!interaction.source.sessionId}
-                          onClick={() =>
-                            void props.respondToInteraction(interaction.id, {
-                              kind: "approval",
-                              decision: "allow",
-                              duration: "session",
-                            })
-                          }
-                          data-testid="interaction-allow-session"
-                        >
-                          Allow for this chat
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() =>
-                            void props.respondToInteraction(interaction.id, {
-                              kind: "approval",
-                              decision: "allow",
-                              duration: "always",
-                            })
-                          }
-                          data-testid="interaction-allow-always"
-                        >
-                          Always allow this tool
-                        </Button>
-                      </div>
-                    </Show>
+                    <ApprovalActions interaction={interaction} respond={props.respondToInteraction} />
                   </Show>
                 }
               >

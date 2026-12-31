@@ -7,13 +7,15 @@ import { createSignal, type Accessor, type Setter } from "solid-js";
 export class InteractionStore {
   readonly pending: Accessor<readonly PendingInteraction[]>;
   readonly #setPending: Setter<readonly PendingInteraction[]>;
+  #revision = 0;
+  readonly #responding = new Set<string>();
   readonly #unsubscribe: () => void;
 
   constructor(
     readonly shellCapability: string,
     initial: readonly PendingInteraction[],
   ) {
-    let revision = 0;
+
     const [pending, setPending] =
       createSignal<readonly PendingInteraction[]>(initial);
     this.pending = pending;
@@ -21,15 +23,15 @@ export class InteractionStore {
     this.#unsubscribe = window.borg.interactions.subscribe(
       shellCapability,
       (snapshot) => {
-        revision += 1;
+        this.#revision += 1;
         setPending(snapshot);
       },
     );
-    const refreshRevision = revision;
+    const refreshRevision = this.#revision;
     void window.borg.interactions
       .list(shellCapability)
       .then((snapshot) => {
-        if (revision === refreshRevision) {
+        if (this.#revision === refreshRevision) {
           setPending(snapshot);
         }
       })
@@ -42,16 +44,19 @@ export class InteractionStore {
     interactionId: string,
     response: InteractionResponse,
   ): Promise<void> {
-    const accepted = await window.borg.interactions.respond(
-      this.shellCapability,
-      interactionId,
-      response,
-    );
-    if (!accepted) {
-      this.#setPending((current) =>
-        current.filter(({ id }) => id !== interactionId),
+    if (this.#responding.has(interactionId)) throw new Error("Decision already pending");
+    this.#responding.add(interactionId);
+    try {
+      const accepted = await window.borg.interactions.respond(
+        this.shellCapability,
+        interactionId,
+        response,
       );
-      throw new Error("Interaction was already resolved");
+      this.#revision += 1;
+      this.#setPending((current) => current.filter(({ id }) => id !== interactionId));
+      if (!accepted) throw new Error("Interaction was already resolved");
+    } finally {
+      this.#responding.delete(interactionId);
     }
   }
 
