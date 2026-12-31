@@ -101,10 +101,15 @@ export const chatListSessions = defineCommand({
     .object({
       parentSessionId: z.string().uuid().optional(),
       includeChildren: z.boolean().default(true),
+      activeOnly: z.boolean().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().regex(/^\d{16}_[a-f0-9-]{36}$/).optional(),
     })
     .strict(),
   output: z.object({
     sessions: z.array(chatSessionSchema),
+    nextCursor: z.string().optional(),
+    unreadable: z.array(z.string()).optional(),
     pendingCleanup: z.array(z.string().uuid()).optional(),
   }).strict(),
 });

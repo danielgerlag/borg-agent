@@ -21,6 +21,7 @@ import {
   chatDocumentSchema,
   chatGetSession,
   chatListSessions,
+  chatListWorkspace,
   chatSendMessage,
   chatSpawnSubAgent,
   embeddedContentRegistered,
@@ -33,6 +34,7 @@ import {
   type PluginBus,
   type PluginContext,
   type StoreEntry,
+  type StorePage,
   type StoreTransactionOperation,
 } from "@borg-agent/plugin-sdk";
 import type {
@@ -50,6 +52,7 @@ import {
   StoreFacade,
 } from "../../../packages/kernel/src/persistence";
 import manifest from "../borg.plugin.json";
+import { recordWrites } from "../src/history";
 import chatPlugin from "../src/main";
 
 const CHAT_PLUGIN_ID = chatPlugin.id;
@@ -216,6 +219,7 @@ class MemoryConfigStore implements ConfigStoreProvider {
   async listStore(
     namespace: string,
     prefix: string,
+    page?: StorePage,
   ): Promise<readonly StoreEntry[]> {
     const storedPrefix = namespacePrefix(namespace);
     const entries: StoreEntry[] = [];
@@ -230,11 +234,11 @@ class MemoryConfigStore implements ConfigStoreProvider {
         continue;
       }
       const key = storedKey.slice(storedPrefix.length);
-      if (key.startsWith(prefix)) {
+      if (key.startsWith(prefix) && (!page?.after || key > page.after)) {
         entries.push({ key, value });
       }
     }
-    return entries;
+    return entries.sort((a, b) => a.key < b.key ? -1 : 1).slice(0, page?.limit);
   }
 
   async applyStoreTransaction(
@@ -367,8 +371,12 @@ function createChatHarnessContext(
         await storeFacade.set(CHAT_PLUGIN_ID, key, value);
       },
       delete: (key) => storeFacade.delete(CHAT_PLUGIN_ID, key),
-      list: (prefix = "") => storeFacade.list(CHAT_PLUGIN_ID, prefix),
+      list: (prefix = "", page) => storeFacade.list(CHAT_PLUGIN_ID, prefix, page),
       transaction: async (operations: readonly StoreTransactionOperation[]) => {
+        if (failingStoreSets > 0 && operations.some(({ type, key }) => type === "set" && key.startsWith("sessions/"))) {
+          failingStoreSets -= 1;
+          throw new Error("Injected store failure");
+        }
         if (failingTransactions > 0) {
           failingTransactions -= 1;
           throw new Error("Injected transaction failure");
@@ -423,6 +431,7 @@ function createChatHarnessContext(
       archive: async () => unavailable("skills.archive"),
     },
     workspace: {
+      unload: (sessionId) => { workspaces.delete(sessionId); },
       allocate: (sessionId: string) => {
         const workspace = {
           sessionId,
@@ -576,6 +585,7 @@ function createChatHarnessContext(
     start,
     cancel,
     release,
+    workspaces,
     finish,
     store,
     failNextStoreSets: (count: number) => {
@@ -621,6 +631,100 @@ describe("borg.chat harness", () => {
     expect(manifest.permissions).toContain("memory.write");
   });
 
+  it("pages 2,000 conversations without loading their transcripts, with bounded idle handles", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const { sessionId } = await fixture.invoke(chatCreateSession, {});
+    await fixture.invoke(chatAppend, { sessionId, entry: { role: "event", content: "x".repeat(4096) } });
+    const sample = persistedChatRecord(fixture.store, sessionId);
+    await harness.deactivate();
+    for (let index = 1; index < 2000; index++) {
+      const record = {
+        ...sample,
+        document: {
+          ...sample.document,
+          session: { ...sample.document.session, id: crypto.randomUUID() },
+        },
+      };
+      for (const op of recordWrites(record)) {
+        if (op.type === "set") fixture.store.set(op.key, op.value);
+      }
+    }
+    const restored = createChatHarnessContext(fixture.store);
+    const get = vi.spyOn(restored.context.store, "get");
+    const list = vi.spyOn(restored.context.store, "list");
+    const restarted = await createTestHarness(chatPlugin, restored.context);
+    expect(list.mock.calls).toEqual([["deletions/"], ["recovery/"]]);
+    expect(get).not.toHaveBeenCalled();
+    expect(restored.workspaces.size).toBe(0);
+    const page = await restored.invoke(chatListSessions, { limit: 25 });
+    expect(page.sessions).toHaveLength(25);
+    expect(page.nextCursor).toBeDefined();
+    expect(list).toHaveBeenLastCalledWith("history/all/", { limit: 26 });
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(12_000);
+    expect(get).not.toHaveBeenCalled();
+    const next = await restored.invoke(chatListSessions, { cursor: page.nextCursor!, limit: 25 });
+    expect(new Set([...page.sessions, ...next.sessions].map(({ id }) => id)).size).toBe(50);
+    for (const { id } of page.sessions) {
+      await restored.invoke(chatListWorkspace, { sessionId: id });
+    }
+    expect(restored.workspaces.size).toBe(24);
+    const first = page.sessions[0]!.id;
+    expect(restored.workspaces.has(first)).toBe(false);
+    expect(restored.release).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(25);
+    const loaded = await restored.invoke(chatGetSession, { sessionId: first });
+    expect(loaded.entries[0]?.content).toHaveLength(4096);
+    expect(get).toHaveBeenCalledTimes(26);
+    await restarted.deactivate();
+  });
+
+  it("isolates unreadable records without changing their contents or blocking healthy sessions", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const good = await fixture.invoke(chatCreateSession, {});
+    const bad = await fixture.invoke(chatCreateSession, {});
+    const archived = await fixture.invoke(chatCreateSession, {});
+    await harness.deactivate();
+    const corrupted = { version: 1, original: "retain me" };
+    for (const id of [bad.sessionId, archived.sessionId]) fixture.store.set(`sessions/${id}`, corrupted);
+    fixture.store.set(`recovery/${bad.sessionId}`, true);
+    const restored = createChatHarnessContext(fixture.store);
+    const restarted = await createTestHarness(chatPlugin, restored.context);
+    await expect(restored.invoke(chatGetSession, archived)).rejects.toThrow(/unreadable/);
+    const listed = await restored.invoke(chatListSessions, {});
+    expect(listed.sessions.map(({ id }) => id)).toEqual([good.sessionId]);
+    for (const id of [bad.sessionId, archived.sessionId]) {
+      expect(listed.unreadable).toContain(`sessions/${id}`);
+      expect(restored.store.get(`sessions/${id}`)).toEqual(corrupted);
+    }
+    expect((await restored.invoke(chatGetSession, good)).session.id).toBe(good.sessionId);
+    await restarted.deactivate();
+  });
+
+  it("loads just the pending close and completes it once without redispatch", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    await fixture.invoke(chatCreateSession, {});
+    const created = await fixture.invoke(chatCreateSession, {});
+    const sent = await fixture.invoke(chatSendMessage, { ...created, text: "prompt" });
+    fixture.close.mockRejectedValueOnce(new Error("close interrupted"));
+    await expect(fixture.finish(sent.runId, "durable result")).rejects.toThrow("close interrupted");
+    const key = `recovery/${created.sessionId}`;
+    expect(fixture.store.has(key)).toBe(true);
+    await harness.deactivate();
+    const restored = createChatHarnessContext(fixture.store);
+    const get = vi.spyOn(restored.context.store, "get");
+    const restarted = await createTestHarness(chatPlugin, restored.context);
+    expect(get).toHaveBeenCalledExactlyOnceWith(`sessions/${created.sessionId}`);
+    expect(restored.close).toHaveBeenCalledOnce();
+    expect(restored.workspaces.size).toBe(0);
+    expect(restored.store.has(key)).toBe(false);
+    expect(restored.start).not.toHaveBeenCalled();
+    expect((await restored.invoke(chatGetSession, created)).entries.at(-1)?.content).toBe("durable result");
+    await restarted.deactivate();
+  });
+
   it("persists the first user message atomically with a new chat", async () => {
     const fixture = createChatHarnessContext();
     const harness = await createTestHarness(chatPlugin, fixture.context);
@@ -634,7 +738,7 @@ describe("borg.chat harness", () => {
     expect(
       await fixture.invoke(chatListSessions, {}),
     ).toEqual({ sessions: [] });
-    expect(fixture.release).toHaveBeenCalledOnce();
+    expect(fixture.workspaces.size).toBe(0);
 
     fixture.failNextLoopStart();
     const created = await fixture.invoke(chatCreateSession, {
@@ -757,10 +861,7 @@ describe("borg.chat harness", () => {
         },
       },
     });
-    fixture.store.set(
-      `sessions/${created.sessionId}`,
-      z.json().parse(interrupted),
-    );
+    await fixture.context.store.transaction(recordWrites(interrupted));
     await harness.deactivate();
 
     const restored = createChatHarnessContext(fixture.store);
@@ -1046,12 +1147,8 @@ describe("borg.chat harness", () => {
 
     await fixture.invoke(chatDeleteSession, { sessionId: parent.sessionId });
     const listed = await fixture.invoke(chatListSessions, {});
-    expect(listed.sessions).toEqual([
-      expect.objectContaining({
-        id: child.childSessionId,
-        parentSessionId: undefined,
-      }),
-    ]);
+    expect(listed.sessions.map(({ id }) => id)).toEqual([child.childSessionId]);
+    expect(listed.sessions[0]?.parentSessionId).toBeUndefined();
     await harness.deactivate();
   });
 

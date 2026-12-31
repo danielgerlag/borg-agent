@@ -1273,5 +1273,6 @@ export declare class WorkspaceService {
     readFile(ownerPluginId: string, sessionId: string, relativePath: string): Promise<WorkspacePreview>;
     importNativePaths(ownerPluginId: string, sessionId: string, nativePaths: readonly string[], destDir?: string): Promise<WorkspaceImportResult>;
     resolveNativePath(ownerPluginId: string, sessionId: string, relativePath: string): string;
+    unload(ownerPluginId: string, sessionId: string): void;
     release(ownerPluginId: string, sessionId: string): Promise<void>;
 }

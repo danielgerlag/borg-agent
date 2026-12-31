@@ -154,6 +154,8 @@ export interface PluginSkills {
 }
 
 export interface PluginWorkspace {
+  /** Drop the in-memory handle without removing files. Allocate again to reopen it. */
+  unload(sessionId: string): void;
   allocate(sessionId: string): {
     readonly sessionId: string;
     readonly rootPath: string;

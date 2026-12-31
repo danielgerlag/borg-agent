@@ -48,68 +48,18 @@ import {
   z,
 } from "@borg-agent/plugin-sdk";
 import { randomUUID } from "node:crypto";
+import {
+  ChatHistory, chatSecurityStateSchema, recordWrites, removeRecord,
+  type ChatRecord, type ChatSecurityState,
+} from "./history";
 import { createSkillRegistry } from "./skill-registry";
 
 type ChatDocument = z.infer<typeof chatDocumentSchema>;
-const legacyPersistedChatDocumentSchema = z
-  .object({
-    version: z.literal(1),
-    document: chatDocumentSchema,
-  })
-  .strict();
-
-const chatSecurityStateSchema = z
-  .object({
-    headExecutionId: executionIdSchema,
-    active: z
-      .object({
-        turnId: z.string().uuid(),
-        executionId: executionIdSchema,
-        operationPrefix: modelOperationPrefixSchema,
-        runId: z.string().uuid().optional(),
-      })
-      .strict()
-      .optional(),
-    pendingClose: z
-      .object({
-        executionId: executionIdSchema,
-        outcome: z.enum(["completed", "failed", "cancelled"]),
-        reason: z.string().min(1),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict()
-  .superRefine((value, context) => {
-    if (value.active && value.pendingClose) {
-      context.addIssue({
-        code: "custom",
-        message:
-          "Chat security cannot be active and pending close together",
-      });
-    }
-  });
-
-type ChatSecurityState = z.infer<typeof chatSecurityStateSchema>;
-
-const persistedChatRecordSchema = z
-  .object({
-    version: z.literal(2),
-    document: chatDocumentSchema,
-    security: chatSecurityStateSchema,
-  })
-  .strict();
-
 const deletionSchema = z.object({
   sessionId: z.string().uuid(),
   executionId: executionIdSchema,
   runId: z.string().uuid().optional(),
 }).strict();
-
-interface ChatRecord {
-  readonly document: ChatDocument;
-  readonly security: ChatSecurityState;
-}
 
 function asJsonValue(value: unknown): JsonValue {
   return JSON.parse(JSON.stringify(value)) as JsonValue;
@@ -199,29 +149,18 @@ export default definePlugin({
     ],
   },
   async activate(context) {
-    const records = new Map<string, ChatRecord>();
+    const workspace = context.capability("borg.workspace", "^1");
+    const records = new ChatHistory(context.store, workspace, (key) =>
+      context.logger.warn(`Unreadable chat record at ${key}`),
+    );
     const queues = new Map<string, Promise<void>>();
     const runSubscriptions = new Map<string, Disposable>();
 
     const persist = async (
       document: ChatDocument,
-      security?: ChatSecurityState,
+      security: ChatSecurityState,
     ): Promise<void> => {
-      const resolvedSecurity =
-        security ?? records.get(document.session.id)?.security;
-      if (!resolvedSecurity) {
-        throw new Error(
-          `Chat session ${document.session.id} has no execution security state`,
-        );
-      }
-      await context.store.set(
-        `sessions/${document.session.id}`,
-        asJsonValue({
-          version: 2,
-          document,
-          security: resolvedSecurity,
-        }),
-      );
+      await context.store.transaction(recordWrites({ document, security }));
     };
 
     const persistTerminal = async (
@@ -286,7 +225,7 @@ export default definePlugin({
       sessionId: string,
       entry: ChatEntry,
     ): Promise<void> => {
-      const record = records.get(sessionId);
+      const record = await records.get(sessionId);
       if (!record) {
         throw new Error(`Chat session ${sessionId} is unavailable`);
       }
@@ -298,7 +237,7 @@ export default definePlugin({
         },
         entries: [...document.entries, entry],
       });
-      await persist(next);
+      await persist(next, record.security);
       records.set(sessionId, { ...record, document: next });
       await context.bus.emit(chatMessageAppended, { sessionId, entry });
     };
@@ -307,7 +246,7 @@ export default definePlugin({
       sessionId: string,
       patch: Readonly<Partial<ChatSession>>,
     ): Promise<ChatDocument> => {
-      const record = records.get(sessionId);
+      const record = await records.get(sessionId);
       if (!record) {
         throw new Error(`Chat session ${sessionId} is unavailable`);
       }
@@ -321,7 +260,7 @@ export default definePlugin({
         session,
         entries: document.entries,
       });
-      await persist(next);
+      await persist(next, record.security);
       records.set(sessionId, { ...record, document: next });
       await publishSession(next);
       return next;
@@ -340,7 +279,7 @@ export default definePlugin({
       ) {
         return;
       }
-      const record = records.get(sessionId);
+      const record = await records.get(sessionId);
       const active = record?.security.active;
       if (
         !record ||
@@ -462,7 +401,7 @@ export default definePlugin({
       event: LoopEvent,
     ): Promise<void> => {
       await enqueue(sessionId, async () => {
-        const document = records.get(sessionId)?.document;
+        const document = (await records.get(sessionId))?.document;
         if (!document || document.session.activeRunId !== event.runId) {
           return;
         }
@@ -529,7 +468,6 @@ export default definePlugin({
           if (!summary.parentExecutionId) throw new Error("Missing chat execution predecessor");
           executionId = summary.parentExecutionId;
         }
-        const workspace = context.capability("borg.workspace", "^1");
         workspace.allocate(sessionId);
         await workspace.release(sessionId);
         await context.store.delete(`deletions/${sessionId}`);
@@ -550,35 +488,7 @@ export default definePlugin({
       await finishDeletion(intent.data);
     }
 
-    for (const stored of await context.store.list("sessions/")) {
-      const current = persistedChatRecordSchema.safeParse(stored.value);
-      const document = current.success
-        ? current.data.document
-        : stored.value &&
-            typeof stored.value === "object" &&
-            !Array.isArray(stored.value) &&
-            "version" in stored.value
-          ? legacyPersistedChatDocumentSchema.parse(stored.value).document
-          : chatDocumentSchema.parse(stored.value);
-      const legacyExecution = current.success
-        ? undefined
-        : await context.capability("borg.executions", "^1").bind({
-            mode: "root",
-            subject: {
-              kind: "chat-session",
-              id: document.session.id,
-            },
-            classification: "internal",
-            provenance: {
-              kind: "legacy",
-              id: `chat-session:${document.session.id}`,
-            },
-          });
-      const security = current.success
-        ? current.data.security
-        : chatSecurityStateSchema.parse({
-            headExecutionId: legacyExecution?.id,
-          });
+    const recover = async ({ document, security }: ChatRecord): Promise<void> => {
       if (security.pendingClose) {
         const pendingExecution = await context.capability("borg.executions", "^1").bind({
           mode: "resume",
@@ -589,7 +499,6 @@ export default definePlugin({
           reason: security.pendingClose.reason,
         });
       }
-      context.capability("borg.workspace", "^1").allocate(document.session.id);
       const interrupted =
         security.active !== undefined ||
         document.session.activeRunId ||
@@ -623,14 +532,6 @@ export default definePlugin({
           security.active?.executionId ??
           security.headExecutionId,
       });
-      const record = {
-        document: recovered,
-        security: recoveredSecurity,
-      } satisfies ChatRecord;
-      records.set(recovered.session.id, record);
-      if (!current.success || interrupted || security.pendingClose) {
-        await persist(recovered, recoveredSecurity);
-      }
       const head = await context.capability("borg.executions", "^1").bind({
         mode: "resume",
         executionId: recoveredSecurity.headExecutionId,
@@ -643,6 +544,20 @@ export default definePlugin({
             : `Chat session ${recovered.session.id} security seed committed`,
         });
       }
+      await persist(recovered, recoveredSecurity);
+      records.set(recovered.session.id, { document: recovered, security: recoveredSecurity });
+    };
+
+    for (const { key } of await context.store.list("recovery/")) {
+      const id = key.slice("recovery/".length);
+      try {
+        const record = await records.get(id);
+        if (record) await recover(record);
+        else records.report(key);
+      } catch (error) {
+        records.report(`sessions/${id}`);
+        context.logger.warn(`Could not recover chat ${id}`, { error: String(error) });
+      }
     }
 
     const startTurn = async (
@@ -653,10 +568,11 @@ export default definePlugin({
         readonly content: string;
       }[],
     ): Promise<string> => {
-      const current = records.get(sessionId);
+      const current = await records.get(sessionId);
       if (!current) {
         throw new Error(`Chat session ${sessionId} is unavailable`);
       }
+      workspace.allocate(sessionId);
       const turnId = randomUUID();
       const turn = await context.capability("borg.executions", "^1").bind({
         mode: "continuation",
@@ -717,6 +633,9 @@ export default definePlugin({
       } catch (error) {
         const failedSecurity = chatSecurityStateSchema.parse({
           headExecutionId: turn.id,
+          pendingClose: {
+            executionId: turn.id, outcome: "failed", reason: `Chat turn ${turnId} could not start`,
+          },
         });
         const failedDocument = chatDocumentSchema.parse({
           ...preparedDocument,
@@ -736,6 +655,7 @@ export default definePlugin({
           outcome: "failed",
           reason: `Chat turn ${turnId} could not start`,
         });
+        records.set(sessionId, { document: failedDocument, security: { headExecutionId: turn.id } });
         await append(
           sessionId,
           createEntry("event", `The turn could not start: ${String(error)}`, {
@@ -841,7 +761,7 @@ export default definePlugin({
         throw new Error(`Persona ${input.personaId} is unavailable`);
       }
       const parentRecord = input.parentSessionId
-        ? records.get(input.parentSessionId)
+        ? await records.get(input.parentSessionId)
         : undefined;
       if (input.parentSessionId && !parentRecord) {
         throw new Error(
@@ -893,12 +813,12 @@ export default definePlugin({
       const security = chatSecurityStateSchema.parse({
         headExecutionId: execution.id,
       });
-      context.capability("borg.workspace", "^1").allocate(session.id);
       try {
-        await persist(document, security);
-        records.set(session.id, { document, security });
+        await persist(document, {
+          ...security,
+          pendingClose: { executionId: execution.id, outcome: "completed", reason: `Chat session ${sessionId} was persisted` },
+        });
       } catch (error) {
-        await context.capability("borg.workspace", "^1").release(session.id).catch(() => undefined);
         await execution.close({
           outcome: "deleted",
           reason: `Chat session ${sessionId} could not be persisted`,
@@ -909,6 +829,8 @@ export default definePlugin({
         outcome: "completed",
         reason: `Chat session ${sessionId} was persisted`,
       });
+      await persist(document, security);
+      records.set(session.id, { document, security });
       await publishSession(document);
       if (initialEntry && initialMessage) {
         await context.bus.emit(chatMessageAppended, {
@@ -924,7 +846,7 @@ export default definePlugin({
       text: string,
     ): Promise<string> =>
       enqueue(sessionId, async () => {
-        const record = records.get(sessionId);
+        const record = await records.get(sessionId);
         if (!record) {
           throw new Error(`Chat session ${sessionId} is unavailable`);
         }
@@ -950,7 +872,7 @@ export default definePlugin({
           session: titledSession,
           entries: [...document.entries, userEntry],
         });
-        await persist(withUser);
+        await persist(withUser, record.security);
         records.set(sessionId, { ...record, document: withUser });
         await context.bus.emit(chatMessageAppended, {
           sessionId,
@@ -980,27 +902,19 @@ export default definePlugin({
       };
     });
 
-    context.bus.handle(chatListSessions, (input) => ({
+    context.bus.handle(chatListSessions, async (input) => ({
+      ...await records.list(input),
       ...(pendingCleanup.size ? { pendingCleanup: [...pendingCleanup] } : {}),
-      sessions: [...records.values()]
-        .map(({ document }) => document.session)
-        .filter((session) =>
-          input.parentSessionId
-            ? session.parentSessionId === input.parentSessionId
-            : input.includeChildren || !session.parentSessionId,
-        )
-        .sort((left, right) =>
-          right.updatedAt.localeCompare(left.updatedAt),
-        ),
     }));
 
-    context.bus.handle(chatGetSession, ({ sessionId }) => {
-      const document = records.get(sessionId)?.document;
-      if (!document) {
-        throw new Error(`Chat session ${sessionId} is unavailable`);
-      }
-      return document;
-    });
+    const requireChat = async (sessionId: string) => {
+      const record = await records.get(sessionId);
+      if (!record) throw new Error(`Chat session ${sessionId} is unavailable`);
+      return record.document;
+    };
+    context.bus.handle(chatGetSession, ({ sessionId }) =>
+      enqueue(sessionId, () => requireChat(sessionId)),
+    );
 
     context.bus.handle(chatSendMessage, async ({ sessionId, text }) => ({
       runId: await sendMessage(sessionId, text),
@@ -1014,7 +928,7 @@ export default definePlugin({
 
     const deleteSession = (sessionId: string) =>
       enqueue(sessionId, async () => {
-        const record = records.get(sessionId);
+        const record = await records.get(sessionId);
         if (!record) {
           const pending = await context.store.get(`deletions/${sessionId}`);
           if (pending === undefined) return { deleted: false };
@@ -1028,15 +942,13 @@ export default definePlugin({
             record.security.pendingClose?.executionId ?? record.security.headExecutionId,
           runId: record.document.session.activeRunId,
         });
-        const childIds = [...records.values()]
-          .filter(({ document }) => document.session.parentSessionId === sessionId)
-          .map(({ document }) => document.session.id);
+        const childIds = await records.children(sessionId);
         await enqueue(childIds, async () => {
-          // Child completion or deletion may have won its queue while we waited.
-          const children = childIds.flatMap((id) => {
-            const child = records.get(id);
-            return child?.document.session.parentSessionId === sessionId ? [child] : [];
-          });
+          const children: ChatRecord[] = [];
+          for (const id of childIds) {
+            const child = await records.get(id);
+            if (child?.document.session.parentSessionId === sessionId) children.push(child);
+          }
           const detachedChildren = children.map((child) => ({
             ...child,
             document: chatDocumentSchema.parse({
@@ -1050,16 +962,8 @@ export default definePlugin({
           }));
           await context.store.transaction([
             { type: "set", key: `deletions/${sessionId}`, value: asJsonValue(intent) },
-            { type: "delete", key: `sessions/${sessionId}` },
-            ...detachedChildren.map((child) => ({
-              type: "set" as const,
-              key: `sessions/${child.document.session.id}`,
-              value: asJsonValue({
-                version: 2,
-                document: child.document,
-                security: child.security,
-              }),
-            })),
+            ...removeRecord(record.document.session),
+            ...detachedChildren.flatMap((child) => recordWrites(child, sessionId)),
           ]);
           for (const child of detachedChildren) {
             records.set(child.document.session.id, child);
@@ -1076,32 +980,30 @@ export default definePlugin({
 
     context.bus.handle(chatDeleteSession, ({ sessionId }) => deleteSession(sessionId));
 
-    context.bus.handle(chatListWorkspace, async ({ sessionId }) => ({
-      files: [...(await context.capability("borg.workspace", "^1").listFiles(sessionId))],
-    }));
-
+    const withWorkspace = <T,>(sessionId: string, operation: () => Promise<T>) =>
+      enqueue(sessionId, async () => {
+        await requireChat(sessionId);
+        workspace.allocate(sessionId);
+        return operation();
+      });
+    context.bus.handle(chatListWorkspace, ({ sessionId }) =>
+      withWorkspace(sessionId, async () => ({ files: [...await workspace.listFiles(sessionId)] })),
+    );
     context.bus.handle(chatPreviewWorkspaceFile, ({ sessionId, path }) =>
-      context.capability("borg.workspace", "^1").readFile(sessionId, path),
+      withWorkspace(sessionId, () => workspace.readFile(sessionId, path)),
     );
-
-    context.bus.handle(
-      chatImportWorkspaceFiles,
-      async ({ sessionId, nativePaths, destDir }) => {
-        const result = await context.capability("borg.workspace", "^1").importNativePaths(
-          sessionId,
-          nativePaths,
-          destDir,
-        );
-        await context.bus.emit(chatWorkspaceUpdated, { sessionId });
-        return result;
-      },
-    );
+    context.bus.handle(chatImportWorkspaceFiles, async ({ sessionId, nativePaths, destDir }) => {
+      const result = await withWorkspace(sessionId,
+        () => workspace.importNativePaths(sessionId, nativePaths, destDir));
+      await context.bus.emit(chatWorkspaceUpdated, { sessionId });
+      return result;
+    });
 
     context.bus.handle(
       chatSpawnSubAgent,
       ({ parentSessionId, personaId, task }) =>
         enqueue(parentSessionId, async () => {
-          const parent = records.get(parentSessionId)?.document;
+          const parent = (await records.get(parentSessionId))?.document;
           if (!parent) {
             throw new Error(
               `Parent chat session ${parentSessionId} is unavailable`,
@@ -1134,11 +1036,11 @@ export default definePlugin({
 
     context.bus.on(feedbackRequested, async ({ interactionId, request }) => {
       const sessionId = request.source?.sessionId;
-      if (!sessionId || !records.has(sessionId)) {
+      if (!sessionId) {
         return;
       }
       await enqueue(sessionId, async () =>
-        append(
+        (await records.get(sessionId)) && append(
           sessionId,
           createEntry("event", `Waiting for input: ${request.prompt}`, {
             interactionId,
@@ -1149,11 +1051,11 @@ export default definePlugin({
     });
 
     context.bus.on(feedbackResolved, async ({ interactionId, source, status }) => {
-      if (!source.sessionId || !records.has(source.sessionId)) {
+      if (!source.sessionId) {
         return;
       }
       await enqueue(source.sessionId, async () =>
-        append(
+        (await records.get(source.sessionId!)) && append(
           source.sessionId!,
           createEntry("event", `Input request ${status}.`, {
             interactionId,
@@ -1186,11 +1088,8 @@ export default definePlugin({
     const embeddedContent = context.bus.on(
       embeddedContentRegistered,
       async ({ sessionId, content }) => {
-        if (!records.has(sessionId)) {
-          return;
-        }
         await enqueue(sessionId, async () => {
-          const document = records.get(sessionId)?.document;
+          const document = (await records.get(sessionId))?.document;
           if (
             !document ||
             document.entries.some((entry) => {

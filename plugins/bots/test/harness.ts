@@ -271,6 +271,7 @@ export async function createBotHarness(
       archive: async () => unavailable("Skill archival"),
     },
     workspace: {
+      unload: (sessionId) => { workspaces.delete(sessionId); },
       allocate: (sessionId) => {
         const workspace = {
           sessionId,

@@ -38,6 +38,17 @@ describe("WorkspaceService", () => {
     expect(workspaces.get("borg.chat", SESSION_ID)).toBeUndefined();
   });
 
+  it("unloads idle handles without deleting their files", async () => {
+    const service = await createService();
+    const handle = service.allocate("borg.chat", SESSION_ID);
+    await writeFile(path.join(handle.rootPath, "file.txt"), "saved");
+    service.unload("borg.chat", SESSION_ID);
+    expect(service.get("borg.chat", SESSION_ID)).toBeUndefined();
+    service.allocate("borg.chat", SESSION_ID);
+    expect(await service.listFiles("borg.chat", SESSION_ID)).toMatchObject([{ path: "file.txt" }]);
+    await service.release("borg.chat", SESSION_ID);
+  });
+
   it("keeps the handle until workspace removal succeeds", async () => {
     const service = await createService();
     const handle = service.allocate("borg.chat", SESSION_ID);
