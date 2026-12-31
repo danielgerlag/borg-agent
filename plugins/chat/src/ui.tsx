@@ -208,6 +208,8 @@ export default defineUiPlugin<Component>({
       const [spawningSubAgent, setSpawningSubAgent] = createSignal(false);
       const [composingNew, setComposingNew] = createSignal(false);
       const [workspaceOpen, setWorkspaceOpen] = createSignal(false);
+      const [pendingCleanup, setPendingCleanup] = createSignal<string[]>([]);
+      const [deleting, setDeleting] = createSignal(false);
       const [deleteCandidate, setDeleteCandidate] = createSignal<ChatSession>();
       const [initialLoadComplete, setInitialLoadComplete] = createSignal(false);
       const [error, setError] = createSignal<string>();
@@ -392,6 +394,7 @@ export default defineUiPlugin<Component>({
           return;
         }
         setSessions(result.sessions);
+        setPendingCleanup(result.pendingCleanup ?? []);
 
         const preferred = preferredSessionId
           ? result.sessions.find(({ id }) => id === preferredSessionId)
@@ -675,11 +678,11 @@ export default defineUiPlugin<Component>({
       });
 
       const deleteSession = async (sessionId: string): Promise<void> => {
+        if (deleting()) return;
+        setDeleting(true);
         setError(undefined);
         try {
-          await context.bus.invoke(chatDeleteSession, {
-            sessionId,
-          });
+          const result = await context.bus.invoke(chatDeleteSession, { sessionId });
           if (document()?.session.id === sessionId) {
             selectionGeneration += 1;
             refreshGeneration += 1;
@@ -693,6 +696,9 @@ export default defineUiPlugin<Component>({
             setWorkspaceOpen(false);
           }
           await refreshSessions();
+          if (result.cleanupPending) {
+            setPendingCleanup((ids) => [...new Set([...ids, sessionId])]);
+          }
           queueMicrotask(() => {
             if (document()) {
               conversationHeading?.focus();
@@ -703,6 +709,8 @@ export default defineUiPlugin<Component>({
         } catch (failure) {
           setError(describeError(failure));
           queueMicrotask(() => deleteTrigger?.focus());
+        } finally {
+          setDeleting(false);
         }
       };
 
@@ -1138,6 +1146,7 @@ export default defineUiPlugin<Component>({
                         deleteTrigger = element;
                       }}
                       type="button"
+                      disabled={deleting()}
                       aria-label="Delete conversation"
                       class="rounded-lg p-2 text-[var(--text-subtle)] hover:bg-[var(--danger)]/10 hover:text-[var(--danger)]"
                       onClick={() => {
@@ -1338,6 +1347,17 @@ export default defineUiPlugin<Component>({
                     )}
                   </Show>
 
+                  <Show when={pendingCleanup()[0]}>
+                    {(sessionId) => (
+                      <div role="alert" class="flex items-center justify-between gap-2 px-5 py-3 text-sm">
+                        <p>Chat removed. Cleanup is pending and will retry on restart.</p>
+                        <Button size="sm" disabled={deleting()} onClick={() => void deleteSession(sessionId())}
+                          data-testid="chat-retry-cleanup">
+                          Retry cleanup
+                        </Button>
+                      </div>
+                    )}
+                  </Show>
                   <Show when={error()}>
                     {(message) => (
                       <div
@@ -1660,7 +1680,8 @@ export default defineUiPlugin<Component>({
                     id="chat-delete-description"
                     class="mt-3 text-sm leading-6 text-[var(--text-muted)]"
                   >
-                    This chat and its generated files will be permanently removed.
+                    This removes the conversation and schedules deletion of its workspace files and saved model replies.
+                    Child chats, separate memories and usage records are kept. Failed cleanup retries on restart.
                   </p>
                   <div class="mt-6 flex justify-end gap-3">
                     <Button

@@ -40,6 +40,8 @@ export type ExecutionBindIntent = ExecutionRootBindInput | ExecutionResumeBindIn
     readonly parent: ParentExecutionGrant;
 };
 export interface ExecutionBinding {
+    /** Remove stored model payloads from this closed execution and retain operation tombstones. */
+    discardModelResults(): Promise<void>;
     readonly id: ExecutionId;
     observe(input: ExecutionObservationInput): Promise<ExecutionSecuritySummary>;
     importDetachedResult(childExecutionId: ExecutionId): Promise<ExecutionSecuritySummary>;

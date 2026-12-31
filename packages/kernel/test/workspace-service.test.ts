@@ -1,8 +1,13 @@
-import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { rm, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WorkspaceService } from "../src";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, rm: vi.fn(fs.rm) };
+});
 
 const SESSION_ID = "f713c604-fdd1-47d4-abdc-82c71ec42fb0";
 const PIXEL_PNG = Buffer.from(
@@ -31,6 +36,16 @@ describe("WorkspaceService", () => {
     ).rejects.toThrow(/unavailable/);
     await workspaces.release("borg.chat", SESSION_ID);
     expect(workspaces.get("borg.chat", SESSION_ID)).toBeUndefined();
+  });
+
+  it("keeps the handle until workspace removal succeeds", async () => {
+    const service = await createService();
+    const handle = service.allocate("borg.chat", SESSION_ID);
+    vi.mocked(rm).mockRejectedValueOnce(new Error("Temporary I/O error"));
+    await expect(service.release("borg.chat", SESSION_ID)).rejects.toThrow(/I\/O/);
+    expect(service.get("borg.chat", SESSION_ID)).toBe(handle);
+    await service.release("borg.chat", SESSION_ID);
+    expect(service.get("borg.chat", SESSION_ID)).toBeUndefined();
   });
 
   it("rejects malformed session identifiers", () => {

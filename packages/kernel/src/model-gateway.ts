@@ -214,6 +214,15 @@ interface DispatchPermitState {
   value: "ready" | "committing" | "dispatched";
 }
 
+/** Called only under the owning execution's lock after closure. */
+export async function discardModelResults(store: StoreFacade, executionId: ExecutionId): Promise<void> {
+  const entries = await store.list(STORE_NAMESPACE, `${MODEL_CALL_PREFIX}${executionId}/`);
+  if (entries.length === 0) return;
+  await store.transaction(STORE_NAMESPACE, entries.map(({ key }) => ({
+    type: "set", key, value: { phase: "discarded" },
+  })));
+}
+
 export class DurableModelCallJournal {
   #mutationTail: Promise<void> = Promise.resolve();
 
@@ -231,6 +240,9 @@ export class DurableModelCallJournal {
       STORE_NAMESPACE,
       this.#key(executionId, operationKey),
     );
+    if (value && typeof value === "object" && "phase" in value && value.phase === "discarded") {
+      throw new Error("This model operation has been discarded and cannot be replayed");
+    }
     return value === undefined
       ? undefined
       : modelCallRecordSchema.parse(value);

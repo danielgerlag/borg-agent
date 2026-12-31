@@ -100,6 +100,12 @@ const persistedChatRecordSchema = z
   })
   .strict();
 
+const deletionSchema = z.object({
+  sessionId: z.string().uuid(),
+  executionId: executionIdSchema,
+  runId: z.string().uuid().optional(),
+}).strict();
+
 interface ChatRecord {
   readonly document: ChatDocument;
   readonly security: ChatSecurityState;
@@ -489,6 +495,60 @@ export default definePlugin({
         }
       });
     };
+
+    const pendingCleanup = new Set<string>();
+    const finishDeletion = async (intent: z.infer<typeof deletionSchema>) => {
+      const { sessionId, runId } = intent;
+      pendingCleanup.add(sessionId);
+      try {
+        if (runId) {
+          context.loops.cancel(runId);
+          await runSubscriptions.get(runId)?.dispose();
+          runSubscriptions.delete(runId);
+        }
+        // Follow only this session's chain, stopping at its seed. A child
+        // session inherits from another chat but owns a distinct seed.
+        let executionId: ExecutionId | undefined = intent.executionId;
+        const visited = new Set<ExecutionId>();
+        while (executionId) {
+          if (visited.has(executionId)) throw new Error("Invalid chat execution chain");
+          visited.add(executionId);
+          const execution = await context.capability("borg.executions", "^1").bind({
+            mode: "resume", executionId,
+          });
+          const summary = await execution.summary();
+          const seed = summary.subject.kind === "chat-session" && summary.subject.id === sessionId;
+          if (!seed && !(summary.subject.kind === "chat-turn" && summary.subject.id.startsWith(`${sessionId}/`))) {
+            throw new Error("Unexpected chat execution owner");
+          }
+          if (summary.lifecycle.state === "open") {
+            await execution.close({ outcome: "deleted", reason: `Chat session ${sessionId} was deleted` });
+          }
+          await execution.discardModelResults();
+          if (seed) break;
+          if (!summary.parentExecutionId) throw new Error("Missing chat execution predecessor");
+          executionId = summary.parentExecutionId;
+        }
+        const workspace = context.capability("borg.workspace", "^1");
+        workspace.allocate(sessionId);
+        await workspace.release(sessionId);
+        await context.store.delete(`deletions/${sessionId}`);
+        pendingCleanup.delete(sessionId);
+        return { deleted: true };
+      } catch (error) {
+        context.logger.warn(`Chat cleanup pending for ${sessionId}`, { error: String(error) });
+        return { deleted: true, cleanupPending: true as const };
+      }
+    };
+
+    for (const stored of await context.store.list("deletions/")) {
+      const intent = deletionSchema.safeParse(stored.value);
+      if (!intent.success || stored.key !== `deletions/${intent.data.sessionId}`) {
+        context.logger.warn(`Unreadable chat deletion intent at ${stored.key}`);
+        continue;
+      }
+      await finishDeletion(intent.data);
+    }
 
     for (const stored of await context.store.list("sessions/")) {
       const current = persistedChatRecordSchema.safeParse(stored.value);
@@ -921,6 +981,7 @@ export default definePlugin({
     });
 
     context.bus.handle(chatListSessions, (input) => ({
+      ...(pendingCleanup.size ? { pendingCleanup: [...pendingCleanup] } : {}),
       sessions: [...records.values()]
         .map(({ document }) => document.session)
         .filter((session) =>
@@ -951,13 +1012,22 @@ export default definePlugin({
       return { messageId: appended.id };
     });
 
-    context.bus.handle(chatDeleteSession, async ({ sessionId }) => {
-      return enqueue(sessionId, async () => {
+    const deleteSession = (sessionId: string) =>
+      enqueue(sessionId, async () => {
         const record = records.get(sessionId);
         if (!record) {
-          return { deleted: false };
+          const pending = await context.store.get(`deletions/${sessionId}`);
+          if (pending === undefined) return { deleted: false };
+          const intent = deletionSchema.parse(pending);
+          if (intent.sessionId !== sessionId) throw new Error("Invalid chat deletion intent");
+          return finishDeletion(intent);
         }
-        const document = record.document;
+        const intent = deletionSchema.parse({
+          sessionId,
+          executionId: record.security.active?.executionId ??
+            record.security.pendingClose?.executionId ?? record.security.headExecutionId,
+          runId: record.document.session.activeRunId,
+        });
         const childIds = [...records.values()]
           .filter(({ document }) => document.session.parentSessionId === sessionId)
           .map(({ document }) => document.session.id);
@@ -979,6 +1049,7 @@ export default definePlugin({
             }),
           }));
           await context.store.transaction([
+            { type: "set", key: `deletions/${sessionId}`, value: asJsonValue(intent) },
             { type: "delete", key: `sessions/${sessionId}` },
             ...detachedChildren.map((child) => ({
               type: "set" as const,
@@ -998,40 +1069,12 @@ export default definePlugin({
             await publishSession(child.document);
           }
         });
-        const runId = document.session.activeRunId;
-        if (runId) {
-          context.loops.cancel(runId);
-          await runSubscriptions.get(runId)?.dispose();
-          runSubscriptions.delete(runId);
-        }
-        const executionIds = new Set<ExecutionId>([
-          record.security.headExecutionId,
-          ...(record.security.active
-            ? [record.security.active.executionId]
-            : []),
-        ]);
-        for (const executionId of executionIds) {
-          const execution = await context.capability("borg.executions", "^1").bind({
-            mode: "resume",
-            executionId,
-          });
-          if ((await execution.summary()).lifecycle.state === "open") {
-            await execution.close({
-              outcome: "deleted",
-              reason: `Chat session ${sessionId} was deleted`,
-            });
-          }
-        }
-        await context.capability("borg.workspace", "^1").release(sessionId).catch((error: unknown) => {
-          context.logger.warn(
-            `Failed to remove workspace for deleted session ${sessionId}`,
-            { error: String(error) },
-          );
-        });
+        const result = await finishDeletion(intent);
         await context.bus.emit(chatSessionDeleted, { sessionId });
-        return { deleted: true };
+        return result;
       });
-    });
+
+    context.bus.handle(chatDeleteSession, ({ sessionId }) => deleteSession(sessionId));
 
     context.bus.handle(chatListWorkspace, async ({ sessionId }) => ({
       files: [...(await context.capability("borg.workspace", "^1").listFiles(sessionId))],
@@ -1076,29 +1119,7 @@ export default definePlugin({
             };
           } catch (error) {
             try {
-              await enqueue(childSessionId, async () => {
-                await context.store.delete(`sessions/${childSessionId}`);
-                const child = records.get(childSessionId);
-                records.delete(childSessionId);
-                if (child) {
-                  const execution = await context.capability("borg.executions", "^1").bind({
-                    mode: "resume",
-                    executionId: child.security.headExecutionId,
-                  });
-                  if ((await execution.summary()).lifecycle.state === "open") {
-                    await execution.close({
-                      outcome: "deleted",
-                      reason: `Child chat ${childSessionId} was rolled back`,
-                    });
-                  }
-                }
-                await context.capability("borg.workspace", "^1")
-                  .release(childSessionId)
-                  .catch(() => undefined);
-                await context.bus.emit(chatSessionDeleted, {
-                  sessionId: childSessionId,
-                });
-              });
+              await deleteSession(childSessionId);
             } catch (cleanupError) {
               throw new AggregateError(
                 [error, cleanupError],

@@ -76,6 +76,8 @@ export type ExecutionBindIntent =
     };
 
 export interface ExecutionBinding {
+  /** Remove stored model payloads from this closed execution and retain operation tombstones. */
+  discardModelResults(): Promise<void>;
   readonly id: ExecutionId;
   observe(
     input: ExecutionObservationInput,

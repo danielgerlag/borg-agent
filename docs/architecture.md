@@ -946,6 +946,10 @@ The inventory is under [Bundled plugins](#bundled-plugins). This section is owne
 
 Owns session persistence, transcript, workspace browser, streaming projection, sub-agent UX, main workspace view, and active-session widget. It invokes kernel loops and tools, reads the persona capability, and owns `borg.chat.append`. It does not own interactions, personas, graph execution, models, or MCP.
 
+Chat deletion atomically removes the transcript, detaches its direct children and saves a cleanup intent with the session, turn execution and optional loop IDs. Cleanup cancels the loop, closes outstanding executions, discards saved model results and removes the workspace. Failure leaves the intent pending. Chat reports this state and offers a retry, and activation retries unfinished cleanup automatically.
+
+Closed chat turns retain replay data until the conversation is deleted. Cleanup follows the execution chain back to that conversation's seed only. It replaces each operation with a content-free tombstone that blocks replay and redispatch. Other sessions, including detached child chats, retain their own history. Separate memories, usage accounting, execution security metadata, provider-side data and backups are outside this operation. Removal is logical deletion, without a secure disk erase guarantee.
+
 ### `borg.bots`
 
 Owns durable bot definitions, launch prompts, restore/start/stop, logs, management tools, UI, and widgets. Bots use kernel loops and can invoke feedback. A bot is not a separate executor.

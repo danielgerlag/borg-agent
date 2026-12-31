@@ -301,8 +301,8 @@ export class WorkspaceService {
     if (!handle) {
       return;
     }
-    this.#handles.delete(`${ownerPluginId}:${sessionId}`);
     await rm(handle.rootPath, { recursive: true, force: true });
+    this.#handles.delete(`${ownerPluginId}:${sessionId}`);
   }
 
   #requireHandle(ownerPluginId: string, sessionId: string): WorkspaceHandle {

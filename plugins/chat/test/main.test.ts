@@ -587,6 +587,7 @@ function createChatHarnessContext(
     failNextLoopStart: () => {
       failLoopStart = true;
     },
+    close: vi.spyOn(executionSecurity, "close"),
     emittedEvents,
     emit: <TEvent extends EventDefinition>(
       event: TEvent,
@@ -790,6 +791,69 @@ describe("borg.chat harness", () => {
       ),
     ).toBe(true);
     await restoredHarness.deactivate();
+  });
+
+  it("retries execution and workspace cleanup after restart without touching descendants or unrelated turns", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const parent = await fixture.invoke(chatCreateSession, {});
+    const first = await fixture.invoke(chatSendMessage, { ...parent, text: "first" });
+    await fixture.finish(first.runId, "first answer");
+    const firstId = persistedChatRecord(fixture.store, parent.sessionId).security.headExecutionId;
+    const child = await fixture.invoke(chatSpawnSubAgent, { parentSessionId: parent.sessionId, task: "own work" });
+    const other = await fixture.invoke(chatCreateSession, { initialMessage: "other work" });
+    const active = await fixture.invoke(chatSendMessage, { ...parent, text: "second" });
+    const activeId = (id: string) => persistedChatRecord(fixture.store, id).security.active!.executionId;
+    const turn = activeId(parent.sessionId);
+    const keep = [activeId(child.childSessionId), activeId(other.sessionId)];
+    const key = (id: string) => namespaceKey("kernel.execution-security", `model-calls/${id}/op`);
+    const payload = { phase: "released", result: { content: "sensitive", reasoning: "private", toolCalls: ["tool"] } };
+    for (const id of [turn, firstId, ...keep]) fixture.store.set(key(id), payload);
+
+    fixture.close.mockRejectedValueOnce(new Error("Injected close failure"));
+    const intent = `deletions/${parent.sessionId}`;
+    expect(await fixture.invoke(chatDeleteSession, parent)).toEqual({ deleted: true, cleanupPending: true });
+    expect(fixture.store.has(`sessions/${parent.sessionId}`)).toBe(false);
+    expect(fixture.store.get(intent)).toMatchObject({ executionId: turn, runId: active.runId });
+    expect(fixture.cancel).toHaveBeenCalledWith(active.runId);
+    expect(fixture.release).not.toHaveBeenCalled();
+    await harness.deactivate();
+
+    const second = createChatHarnessContext(fixture.store);
+    second.release.mockRejectedValueOnce(new Error("Injected workspace failure"));
+    const restart = await createTestHarness(chatPlugin, second.context);
+    expect(second.start).not.toHaveBeenCalled();
+    expect(second.release).toHaveBeenCalledWith(parent.sessionId);
+    expect((await second.invoke(chatListSessions, { includeChildren: true })).pendingCleanup)
+      .toEqual([parent.sessionId]);
+    expect(second.store.has(intent)).toBe(true);
+    for (const id of [firstId, turn]) expect(second.store.get(key(id))).toEqual({ phase: "discarded" });
+    for (const id of keep) expect(second.store.get(key(id))).toEqual(payload);
+    await expect(second.executionSnapshot(turn)).resolves.toMatchObject({
+      lifecycle: { state: "closed", outcome: "deleted" },
+    });
+    await restart.deactivate();
+
+    const last = createChatHarnessContext(fixture.store);
+    const third = await createTestHarness(chatPlugin, last.context);
+    expect(last.start).not.toHaveBeenCalled();
+    expect(last.release).toHaveBeenCalledWith(parent.sessionId);
+    expect(last.store.has(intent)).toBe(false);
+    expect((await last.invoke(chatGetSession, { sessionId: child.childSessionId })).session.parentSessionId)
+      .toBeUndefined();
+    expect(await last.invoke(chatDeleteSession, parent)).toEqual({ deleted: false });
+    await third.deactivate();
+  });
+
+  it("retries cleanup directly when the final intent removal fails", async () => {
+    const fixture = createChatHarnessContext();
+    const harness = await createTestHarness(chatPlugin, fixture.context);
+    const session = await fixture.invoke(chatCreateSession, {});
+    vi.spyOn(fixture.context.store, "delete").mockRejectedValueOnce(new Error("intent removal failed"));
+    expect(await fixture.invoke(chatDeleteSession, session)).toEqual({ deleted: true, cleanupPending: true });
+    expect(await fixture.invoke(chatDeleteSession, session)).toEqual({ deleted: true });
+    expect(fixture.store.has(`deletions/${session.sessionId}`)).toBe(false);
+    await harness.deactivate();
   });
 
   it("serializes active-session deletion and cancels its loop", async () => {

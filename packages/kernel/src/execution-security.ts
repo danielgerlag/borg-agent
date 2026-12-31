@@ -32,6 +32,7 @@ import {
 } from "@borg-agent/plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import { compareClassification } from "./classification-service";
+import { discardModelResults } from "./model-gateway";
 import { StoreFacade } from "./persistence";
 
 export {
@@ -74,6 +75,8 @@ export type { ExecutionBindIntent } from "@borg-agent/plugin-sdk/capabilities";
 export type { ParentExecutionGrant } from "@borg-agent/plugin-sdk";
 
 export interface ExecutionBinding {
+  /** Remove stored model payloads from this closed execution and retain operation tombstones. */
+  discardModelResults(): Promise<void>;
   readonly id: ExecutionId;
   observe(
     input: ExecutionObservationInput,
@@ -766,6 +769,14 @@ export class ExecutionSecurityService {
   ): ExecutionBinding {
     return Object.freeze({
       id: executionId,
+      discardModelResults: () => this.#mutate(async () => {
+        const execution = await this.snapshot(ownerPluginId, executionId);
+        if (execution.lifecycle.state !== "closed") {
+          throw new Error("Cannot discard model results for an open execution");
+        }
+        // The execution lock also guards durable result release.
+        await discardModelResults(this.store, executionId);
+      }),
       observe: (input: ExecutionObservationInput) =>
         this.observe(ownerPluginId, executionId, input),
       importDetachedResult: (childExecutionId: ExecutionId) =>
