@@ -11,6 +11,34 @@ const ENVELOPE_BYTES = 16 * 1024;
 const DEFAULT_OUTPUT_BYTES = 1024 * 1024;
 const LIMIT_ERROR = "Model response exceeds its byte or part limit";
 
+// Fetch normally propagates cancellation, but a host can supply an independent
+// body. Cancelling the reader settles even an outstanding read on an idle stream.
+function interruptible(body: ReadableStream<Uint8Array>, signal?: AbortSignal) {
+  const reader = body.getReader();
+  let cancelled = false;
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    void reader.cancel(signal?.reason).catch(() => undefined);
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
+  return {
+    async read() {
+      signal?.throwIfAborted();
+      try {
+        return await reader.read();
+      } finally {
+        signal?.throwIfAborted();
+      }
+    },
+    dispose() {
+      signal?.removeEventListener("abort", cancel);
+      cancel();
+      reader.releaseLock();
+    },
+  };
+}
+
 export class ModelStreamBudget {
   readonly #encoder = new TextEncoder();
   readonly #frameBytes: number;
@@ -35,7 +63,7 @@ export class ModelStreamBudget {
   }
 
   async *frames(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<SseFrame> {
-    const reader = body.getReader();
+    const reader = interruptible(body, signal);
     const decoder = new TextDecoder();
     let frameBytes = 0;
     let line = "";
@@ -43,12 +71,12 @@ export class ModelStreamBudget {
     let data: string[] = [];
     try {
       while (true) {
-        signal.throwIfAborted();
         const { value, done } = await reader.read();
         // A final newline flushes an unterminated data line at EOF.
         const bytes = done ? Uint8Array.of(10) : value;
         let offset = 0;
         while (offset < bytes.length) {
+          signal.throwIfAborted();
           const newline = bytes.indexOf(10, offset);
           const end = newline < 0 ? bytes.length : newline;
           frameBytes += end - offset + (newline < 0 ? 0 : 1);
@@ -75,16 +103,15 @@ export class ModelStreamBudget {
         }
       }
     } finally {
-      void reader.cancel().catch(() => undefined);
-      reader.releaseLock();
+      reader.dispose();
     }
   }
 }
 
 /** Non-streaming compatibility endpoints must also bound the body before parsing. */
-export async function readBoundedJson(response: Response, limit = DEFAULT_OUTPUT_BYTES): Promise<unknown> {
+export async function readBoundedJson(response: Response, limit = DEFAULT_OUTPUT_BYTES, signal?: AbortSignal): Promise<unknown> {
   if (!response.body) throw new Error("Missing model response");
-  const reader = response.body.getReader();
+  const reader = interruptible(response.body, signal);
   const decoder = new TextDecoder();
   let remaining = limit + ENVELOPE_BYTES;
   let text = "";
@@ -102,7 +129,6 @@ export async function readBoundedJson(response: Response, limit = DEFAULT_OUTPUT
       throw new Error("Invalid model response");
     }
   } finally {
-    void reader.cancel().catch(() => undefined);
-    reader.releaseLock();
+    reader.dispose();
   }
 }

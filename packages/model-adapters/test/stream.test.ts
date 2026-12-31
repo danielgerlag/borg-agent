@@ -40,3 +40,44 @@ describe("bounded model response readers", () => {
     await expect(readBoundedJson(new Response("private"), 16)).rejects.toEqual(new Error("Invalid model response"));
   });
 });
+
+it.each(["idle", "split", "json"])("interrupts a pending %s read with the caller's reason", async mode => {
+  const controller = new AbortController();
+  const cancel = vi.fn().mockRejectedValue(new Error("secondary cleanup failure"));
+  let started!: () => void;
+  const pending = new Promise<void>(resolve => { started = resolve; });
+  const stream = new ReadableStream<Uint8Array>({
+    start(source) {
+      if (mode === "split") source.enqueue(new TextEncoder().encode("data: unfinished"));
+    },
+    pull() { started(); },
+    cancel,
+  });
+  const result = mode === "json"
+    ? readBoundedJson(new Response(stream), 128, controller.signal)
+    : new ModelStreamBudget(permit).frames(stream, controller.signal).next();
+  await pending;
+  const reason = new Error("stop");
+  controller.abort(reason);
+  await expect(result).rejects.toBe(reason);
+  expect(cancel).toHaveBeenCalledExactlyOnceWith(reason);
+  expect(stream.locked).toBe(false);
+});
+
+it("releases the reader once on early exit and removes the abort listener", async () => {
+  const controller = new AbortController();
+  const remove = vi.spyOn(controller.signal, "removeEventListener");
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({
+    start(source) { source.enqueue(new TextEncoder().encode("data: one\n\ndata: two\n\n")); },
+    cancel,
+  });
+  for await (const frame of new ModelStreamBudget(permit).frames(body, controller.signal)) {
+    expect(frame.data).toBe("one");
+    break;
+  }
+  controller.abort();
+  expect(remove).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(body.locked).toBe(false);
+});

@@ -185,7 +185,7 @@ function openaiCompatProvider(spec: RemoteRunSpec): LlmProviderContribution {
         await response.body?.cancel().catch(() => undefined);
         throw new Error(`Model HTTP ${response.status}`);
       }
-      return completionFromChatResponse(await readBoundedJson(response, permit.maxOutputBytes));
+      return completionFromChatResponse(await readBoundedJson(response, permit.maxOutputBytes, signal));
     },
   };
 }

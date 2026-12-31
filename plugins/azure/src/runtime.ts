@@ -576,13 +576,13 @@ export class AzureProvider implements LlmProviderContribution {
   }
 
   async verify(signal?: AbortSignal): Promise<readonly string[]> {
-    const { response } = await this.#authenticatedFetch(
+    const { response, combined } = await this.#authenticatedFetch(
       this.#modelsUrl,
       { method: "GET" },
       signal ?? new AbortController().signal,
     );
     if (!response.ok) {
-      throw await azureHttpError(response);
+      throw await azureHttpError(response, combined);
     }
     let payload: unknown;
     try {
@@ -623,7 +623,7 @@ export class AzureProvider implements LlmProviderContribution {
       permit,
     );
     if (!response.ok) {
-      throw await azureHttpError(response);
+      throw await azureHttpError(response, combined);
     }
     if (!response.body) {
       fail("protocol");
@@ -877,7 +877,10 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
-async function azureHttpError(response: Response): Promise<AzureUserError> {
-  const payload = await readBoundedJson(response, 64 * 1024).catch(() => undefined);
+async function azureHttpError(response: Response, signal: AbortSignal): Promise<AzureUserError> {
+  const payload = await readBoundedJson(response, 64 * 1024, signal).catch(() => {
+    signal.throwIfAborted();
+    return undefined;
+  });
   return classifyAzureStatus(response.status, payload);
 }
